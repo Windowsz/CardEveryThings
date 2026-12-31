@@ -83,4 +83,4 @@ npm test
 
 ฟอนต์ Pattaya และ Anuphan โดย Cadson Demak ใช้ภายใต้ SIL Open Font License (ดูใน `public/fonts`)
 
-เสียงพูดใน `public/sounds` สังเคราะห์ด้วยโมเดลภาษาไทยของ [Meta MMS](https://huggingface.co/facebook/mms-tts) ใช้ภายใต้ CC BY-NC 4.0 ใช้เล่นกันเองได้ แต่ห้ามใช้หารายได้ ถ้าจะทำขายให้อัดเสียงใหม่แทนไฟล์ชุดนี้
+เสียงพูดใน `public/sounds` เป็นเสียงสังเคราะห์จาก [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) (Apache 2.0) ไม่ได้เลียนเสียงใคร

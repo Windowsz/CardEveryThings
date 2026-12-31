@@ -312,7 +312,7 @@ function react(ev) {
   };
   switch (ev.t) {
     case 'emote':
-      sfx.say(ev.e, voice(ev.by));
+      sfx.say(ev.e, ev.by);
       return bubble(ev.by, EMOTES[ev.e]);
     case 'waiting':
       return toast(`${ev.name} เข้ามารอเล่นรอบหน้า`);
@@ -408,9 +408,6 @@ function react(ev) {
 }
 
 // ---------- แชท ----------
-
-/** เสียงของแมวแต่ละตัวสูงต่ำไม่เท่ากัน แต่ตัวเดิมเสียงเดิมเสมอ */
-const voice = (id) => 1.02 + ([...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 7) * 0.055;
 
 /** รับข้อความใหม่ first = เพิ่งเข้าห้อง ของเก่าไม่ต้องเด้งเตือน */
 function hear(list, first) {

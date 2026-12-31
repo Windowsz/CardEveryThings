@@ -1,4 +1,4 @@
-// เสียงสั้นๆ สังเคราะห์ด้วย Web Audio ไม่ต้องโหลดไฟล์เสียง
+// เสียงเอฟเฟกต์สังเคราะห์ด้วย Web Audio ส่วนเสียงพูดเป็นไฟล์ใน public/sounds
 let ctx;
 let muted = false;
 try {
@@ -23,28 +23,33 @@ export function unlock() {
   } catch {}
 }
 
-// เสียงพูดของข้อความด่วน เรียงตาม EMOTES ใน cards.js
-const WORDS = ['meow', 'haha', 'later', 'safe', 'hurry', 'sorry'];
-const clips = [];
+// เสียงพูดของข้อความด่วน เรียงตาม EMOTES ใน cards.js มี 2 เสียง: แมวเด็กเสียงใส กับแมวหนุ่มเสียงทุ้ม
+export const WORDS = ['meow', 'haha', 'later', 'safe', 'hurry', 'sorry'];
+export const VOICES = ['kitten', 'tomcat'];
+const clips = {};
 let loading = false;
 function loadWords() {
   if (loading) return;
   loading = true;
-  WORDS.forEach(async (word, i) => {
-    try {
-      const res = await fetch(`sounds/${word}.mp3`);
-      clips[i] = await ctx.decodeAudioData(await res.arrayBuffer());
-    } catch {} // โหลดไม่ได้ก็ร้องเหมียวแทน
-  });
+  for (const file of VOICES.flatMap((v) => WORDS.map((w) => `${v}-${w}`))) {
+    fetch(`sounds/${file}.mp3`)
+      .then((res) => res.arrayBuffer())
+      .then((data) => ctx.decodeAudioData(data))
+      .then((clip) => { clips[file] = clip; })
+      .catch(() => {}); // โหลดไม่ได้ก็ร้องเหมียวแทน
+  }
 }
 
-/** พูดข้อความด่วน pitch สูงกว่า 1 = เสียงเล็กแบบแมว */
-export function say(i, pitch = 1.15) {
+/** พูดข้อความด่วน แมวแต่ละตัวได้เสียงเดิมของตัวเองเสมอ */
+export function say(i, who) {
   if (muted || !ctx || ctx.state !== 'running') return;
-  if (!clips[i]) return play('meow');
+  const n = [...who].reduce((sum, c) => sum + c.charCodeAt(0), 0);
+  const clip = clips[`${VOICES[n % VOICES.length]}-${WORDS[i]}`];
+  if (!clip) return play('meow');
   const src = ctx.createBufferSource();
-  src.buffer = clips[i];
-  src.playbackRate.value = pitch;
+  src.buffer = clip;
+  // ขยับสูงต่ำแค่นิดเดียว เร่งมากกว่านี้จะฟังไม่รู้เรื่อง
+  src.playbackRate.value = 0.94 + (Math.floor(n / VOICES.length) % 4) * 0.04;
   src.connect(ctx.destination);
   src.start();
 }
