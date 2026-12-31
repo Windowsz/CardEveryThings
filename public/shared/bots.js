@@ -7,7 +7,7 @@ export const BOT_NAMES = [
 ];
 
 // การ์ดที่บอทยอมเสียก่อน -> หวงที่สุด
-const VALUE = ['siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'beg', 'peek', 'pass', 'sleep', 'ignore', 'escape'];
+const VALUE = ['siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'beg', 'peek', 'pass', 'sleep', 'ignore', 'escape'];
 
 const pickFrom = (list, rand) => list[Math.floor(rand() * list.length)];
 
@@ -47,6 +47,7 @@ export function decide(view, id, memo, played, rand) {
   if (scared) {
     if (has('pass')) return { a: 'play', card: 'pass', n: 1 };
     if (has('sleep')) return { a: 'play', card: 'sleep', n: 1 };
+    if (risk === 1 && has('bottom')) return { a: 'play', card: 'bottom', n: 1 };
     if (risk === 1 && has('scratch')) return { a: 'play', card: 'scratch', n: 1 };
   }
 

@@ -165,3 +165,36 @@ test('แปลงเป็น JSON แล้วเล่นต่อได้�
   assert.deepEqual(b.view('p1'), a.view('p1'));
   b.tick();
 });
+
+test('ล้วงใต้กอง: ได้ใบล่างสุด ใช้ไป 1 เทิร์น และโดนเมินได้', () => {
+  const g = table({ a: ['bottom', 'bottom'], b: ['ignore'], c: [] }, ['bath', 'korat', 'bath', 'manee']);
+  g.play('a', { card: 'bottom' });
+  g.nope('b');
+  g.tick();
+  assert.deepEqual([g.turn, g.phase, g.deck.length], ['a', 'play', 4]);
+  g.play('a', { card: 'bottom' });
+  g.tick();
+  assert.deepEqual(g.hand('a'), ['manee']);
+  assert.deepEqual(g.deck, ['bath', 'korat', 'bath']);
+  assert.equal(g.turn, 'b');
+  const ev = g.drainEvents().find((e) => e.t === 'draw');
+  assert.equal(ev.card, undefined);
+  assert.deepEqual(ev.only, { a: { card: 'manee' } });
+});
+
+test('ล้วงใต้กองเจอขันก็โดนเหมือนจั่วปกติ และตอนโดนโบ้ยยังเหลือเทิร์นต่อ', () => {
+  const g = table({ a: ['bottom', 'escape'], b: ['bottom'], c: [] }, ['siam', 'siam', 'bath', 'bath']);
+  g.turnsLeft = 2;
+  g.play('a', { card: 'bottom' });
+  g.tick();
+  assert.deepEqual(g.splash, { by: 'a', saved: true });
+  g.tick();
+  g.hide('a', g.deck.length);
+  assert.deepEqual([g.turn, g.turnsLeft], ['a', 1]);
+  g.draw('a');
+  g.play('b', { card: 'bottom' });
+  g.tick();
+  g.tick();
+  assert.ok(!g.alive.includes('b'));
+  assert.equal(g.turn, 'c');
+});

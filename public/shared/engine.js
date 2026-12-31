@@ -24,7 +24,7 @@ export function shuffle(list, rand) {
 
 /** จำนวนการ์ดปลอดภัยสูงสุดในกองจั่ว ยิ่งน้อยเกมยิ่งจบเร็ว */
 function safeCap(players, length) {
-  return length === 'quick' ? Math.max(6, Math.ceil(players * 1.5)) : Math.max(20, players * 3);
+  return length === 'quick' ? Math.max(6, Math.ceil(players * 1.5)) : Math.max(20, Math.ceil(players * 2.2));
 }
 
 /**
@@ -198,11 +198,15 @@ export class Game {
 
   draw(id) {
     need(this.phase === 'play' && this.turn === id, 'ยังไม่ถึงตาคุณ');
-    const card = this.deck.shift();
+    this.drawFrom(id, false);
+  }
+
+  drawFrom(id, bottom) {
+    const card = bottom ? this.deck.pop() : this.deck.shift();
     this.deckRev++;
     if (card !== 'bath') {
       this.hand(id).push(card);
-      this.emit('draw', { by: id }, { [id]: { card } });
+      this.emit('draw', { by: id, bottom }, { [id]: { card } });
       this.endTurn();
       return;
     }
@@ -295,6 +299,9 @@ export class Game {
       }
       case 'peek':
         this.emit('peek', { by: p.by }, { [p.by]: { cards: this.deck.slice(0, 3) } });
+        break;
+      case 'bottom':
+        this.drawFrom(p.by, true);
         break;
       case 'scratch':
         shuffle(this.deck, this.rand);

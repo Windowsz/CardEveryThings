@@ -257,8 +257,8 @@ function react(ev) {
       say(`เริ่มเกม ${by}เล่นก่อน`);
       break;
     case 'draw':
-      say(ev.card ? `คุณจั่วได้${cardName(ev.card)}` : `${by}จั่วการ์ด`);
-      if (ev.card) flash(ev.card, 'จั่วได้');
+      say(`${by}${ev.bottom ? 'ล้วงใต้กอง' : 'จั่ว'}${ev.card ? `ได้${cardName(ev.card)}` : ev.bottom ? 'ไป 1 ใบ' : 'การ์ด'}`);
+      if (ev.card) flash(ev.card, ev.bottom ? 'ล้วงใต้กองได้' : 'จั่วได้');
       sfx.play('draw');
       break;
     case 'play':
@@ -543,7 +543,7 @@ function fiveHtml() {
 const helpHtml = () => `<h2>วิธีเล่น</h2>
   <ol><li>ถึงตาคุณ จะเล่นการ์ดกี่ใบก็ได้ หรือไม่เล่นเลยก็ได้</li><li>จบเทิร์นด้วยการจั่ว 1 ใบ</li><li>จั่วเจอขันแล้วไม่มีการ์ดหนีทัน โดนอาบน้ำ ตกรอบ</li><li>คนสุดท้ายที่ตัวแห้งชนะ</li></ol>
   <p>น้ำข้างหลังยิ่งสูง แปลว่าใบต่อไปยิ่งมีโอกาสเป็นขัน</p>
-  <dl>${['bath', 'escape', 'ignore', 'pass', 'sleep', 'peek', 'scratch', 'beg'].map((t) => `<div>${card(t)}<dt>${cardName(t)}</dt><dd>${CARDS[t].desc}</dd></div>`).join('')}</dl>
+  <dl>${['bath', 'escape', 'ignore', 'pass', 'sleep', 'peek', 'bottom', 'scratch', 'beg'].map((t) => `<div>${card(t)}<dt>${cardName(t)}</dt><dd>${CARDS[t].desc}</dd></div>`).join('')}</dl>
   <h3>ใช้การ์ดเหมือนกันหลายใบ</h3>
   <ul><li><b>2 ใบเหมือนกัน</b> สุ่มหยิบการ์ดจากมือเพื่อน 1 ใบ</li><li><b>3 ใบเหมือนกัน</b> ขอการ์ดที่ระบุชื่อ ถ้าเพื่อนมีต้องให้</li><li><b>5 ใบไม่ซ้ำแบบ</b> เก็บการ์ดใบไหนก็ได้จากกองทิ้ง</li></ul>
   ${btn('close', 'เข้าใจแล้ว', { cls: 'main' })}`;

@@ -92,7 +92,7 @@ const KONJA = { ...BLACK, fur: '#2c2c3b' };
 
 // พื้นการ์ดแต่ละแบบ สีเดียวเต็มใบ จำได้จากหางตา
 export const CARD_COLOR = {
-  bath: '#1f8fc4', escape: '#48b87c', ignore: '#e3202c', pass: '#ff8f3a', sleep: '#7c6bd6', peek: '#1fb3b0',
+  bath: '#1f8fc4', escape: '#48b87c', ignore: '#e3202c', pass: '#ff8f3a', sleep: '#7c6bd6', peek: '#1fb3b0', bottom: '#b5d93a',
   scratch: '#c58a4a', beg: '#ff7fa3', siam: '#f1d3a4', korat: '#b9c9da', manee: '#ffd94d', copper: '#eec3a0', konja: '#a9a4c9',
 };
 
@@ -124,6 +124,10 @@ const ART = {
   peek: `<circle cx="100" cy="100" r="86" fill="#f2b632" ${line}/><circle cx="100" cy="100" r="66" fill="${INK}"/>
     <path d="M36 100C60 58 140 58 164 100C140 142 60 142 36 100Z" fill="#c9ec5c" ${line}/><ellipse cx="100" cy="100" rx="13" ry="33" fill="${INK}"/><circle cx="112" cy="84" r="8" fill="#fff"/>
     <g fill="${INK}"><circle cx="100" cy="24" r="4.5"/><circle cx="100" cy="176" r="4.5"/><circle cx="24" cy="100" r="4.5"/><circle cx="176" cy="100" r="4.5"/></g>`,
+  bottom: `${small('bottom', ORANGE, 'smug', 26, -6, 0.62)}
+    <g ${line}><rect x="58" y="152" width="112" height="17" rx="5" fill="#fff"/><rect x="24" y="135" width="112" height="17" rx="5" fill="#fff"/><rect x="24" y="118" width="112" height="17" rx="5" fill="#fff"/><rect x="24" y="101" width="112" height="17" rx="5" fill="#fff"/><rect x="24" y="84" width="112" height="17" rx="5" fill="#e3202c"/></g>
+    ${paw('#f59a3c', 'translate(168 160) rotate(-90) scale(.92)')}
+    <path d="M0 171H128" ${line}/>`,
   scratch: `<g ${line}><rect x="22" y="58" width="62" height="86" rx="8" fill="#fff" transform="rotate(-24 53 101)"/><rect x="118" y="46" width="62" height="86" rx="8" fill="#fff" transform="rotate(22 149 89)"/><rect x="70" y="24" width="62" height="86" rx="8" fill="#e3202c" transform="rotate(-4 101 67)"/></g>
     ${paw('#f59a3c', 'translate(100 142) scale(1.5)')}
     <path d="M78 104L72 88M100 98V80M122 104L128 88" stroke="${INK}" stroke-width="9" stroke-linecap="round"/><path d="M78 104L72 88M100 98V80M122 104L128 88" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`,
