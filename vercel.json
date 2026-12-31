@@ -5,7 +5,7 @@
   "outputDirectory": "public",
   "regions": ["sin1"],
   "functions": {
-    "api/ws.js": { "maxDuration": 300, "includeFiles": "public/shared/**" }
+    "api/ws.js": { "maxDuration": 300, "includeFiles": "public/**" }
   },
   "headers": [
     {

@@ -70,6 +70,7 @@ export class Hub {
   async enter(conn, msg) {
     if (conn.id) return;
     conn.sid = globalThis.crypto.randomUUID();
+    conn.heard = 0;
     const code = msg.type === 'create' ? await this.create() : String(msg.code ?? '');
     let live;
     do live = await this.open(code);
@@ -218,7 +219,8 @@ export class Hub {
       if (!conn.id) continue;
       const me = room.members.find((m) => m.id === conn.id);
       if (me?.sid === conn.sid) {
-        conn.send(viewFor(room, conn.id, now));
+        conn.send(viewFor(room, conn.id, now, conn.heard));
+        conn.heard = room.chat?.at(-1)?.n ?? 0;
         continue;
       }
       conn.send({ type: me ? 'replaced' : 'bye' });

@@ -1,7 +1,10 @@
 import { CARDS, EMOTES, HAND_TYPES, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS } from '../shared/cards.js';
-import { AVATARS, CARD_COLOR, cardArt, catFace, hero, sprite } from './art.js';
+import { cleanLook, parseLook, PART_KEYS, PARTS, randomLook } from '../shared/looks.js';
+import { CARD_COLOR, cardArt, catFace, hero, LOOK_ART, sprite } from './art.js';
 import { LocalNet, OnlineNet } from './net.js';
+import { seatRing } from './ring.js';
 import * as sfx from './sound.js';
+import { isStale, watchUpdates } from './updates.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -24,7 +27,8 @@ function write(store, key, value) {
   } catch {}
 }
 
-const profile = { name: '', avatar: Math.floor(Math.random() * AVATARS), ...read('localStorage', 'me') };
+const profile = { name: '', ...read('localStorage', 'me') };
+profile.avatar = cleanLook(profile.avatar); // เครื่องที่เคยเล่นไว้ก่อนเก็บเป็นเลขลำดับ แปลงให้เป็นแบบใหม่
 const linkCode = /^\d{5}$/.exec(new URLSearchParams(location.search).get('r') ?? '')?.[0] ?? null;
 
 function setUrl(url) {
@@ -41,8 +45,12 @@ let screen = null;
 let busy = false;
 let feed = [];
 let deadline = 0;
-let sheet = null; // { phase } = ปิดเองเมื่อพ้นช่วงนั้นของเทิร์นเรา
-const ui = { sel: null, aim: null, hidePos: 0, five: null, order: [] };
+let sheet = null; // { phase } = ปิดเองเมื่อพ้นช่วงนั้นของเทิร์นเรา, { screen } = ปิดเองเมื่อเปลี่ยนหน้า, { onClose }
+let talk = []; // แชททั้งหมดที่เครื่องนี้เห็น
+let unread = 0;
+let draft = '';
+let said = 0;
+const ui = { sel: null, aim: null, hidePos: 0, five: null, order: [], part: 'fur' };
 
 const me = () => S.game?.players.find((p) => p.id === S.you);
 const who = (id) => S.roster[id] ?? S.members.find((m) => m.id === id) ?? { name: 'แมวลึกลับ', avatar: 0 };
@@ -50,6 +58,8 @@ const nameOf = (id) => (id === S.you ? 'คุณ' : who(id).name);
 // ใช้เป็นประธานของประโยค: "คุณจั่ว" เขียนติดกัน แต่ "มิ้น จั่ว" ต้องเว้นวรรค
 const subject = (id) => (id === S.you ? 'คุณ' : `${nameOf(id)} `);
 const cardName = (t) => CARDS[t].name;
+/** ตอนนี้เกมรอใครกดอยู่ */
+const waitingFor = (g) => (g?.phase === 'favor' ? g.favor.target : g?.phase === 'over' ? null : g?.turn);
 const isHost = () => S.host === S.you;
 const isLocal = () => net instanceof LocalNet;
 const countOf = (t) => S.game.hand.filter((c) => c === t).length;
@@ -101,7 +111,7 @@ function homeHtml() {
     </div>
     <div class="entry">
       <div class="who">
-        <button type="button" class="pick" data-do="avatar" data-k="avatar" aria-label="เปลี่ยนแมว"><span id="myface">${catFace(profile.avatar)}</span><span>เปลี่ยนแมว</span></button>
+        <button type="button" class="pick" data-do="dress" data-k="dress"><span id="myface">${catFace(profile.avatar)}</span><span>แต่งแมว</span></button>
         <div class="field"><label for="name">ชื่อของคุณ</label>
         <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done" value="${esc(profile.name)}" placeholder="เช่น มิ้น"></div>
       </div>
@@ -128,6 +138,8 @@ function connect(Kind, hello) {
   $('#app').classList.add('busy');
   net?.close();
   feed = [];
+  talk = [];
+  unread = 0;
   net = new Kind({ onMessage: receive, onStatus: setStatus, onFail: goHome });
   net.open(hello);
 }
@@ -164,13 +176,26 @@ function show(name) {
   screen = name;
   document.body.dataset.screen = name;
   $('#fx').textContent = '';
+  if (sheet?.screen) closeSheet();
   $('#app').innerHTML = { home: homeHtml, lobby: () => '<div class="lobby" id="lobby"></div>', game: gameHtml }[name]();
   scrollTo(0, 0);
+  resized.disconnect();
+  if (name === 'game') resized.observe($('#table'));
 }
+const resized = new ResizeObserver(() => render());
 
 // ---------- ข้อความจากเซิร์ฟเวอร์ ----------
 
 function receive(msg) {
+  try {
+    handle(msg);
+  } catch (err) {
+    console.error(err);
+    rescue();
+  }
+}
+
+function handle(msg) {
   switch (msg.type) {
     case 'joined':
       busy = false;
@@ -218,19 +243,51 @@ function update(next) {
   show(g ? 'game' : 'lobby');
   if (g) setWater(g.phase === 'over' ? 0.12 : 0.1 + 0.72 * (g.baths / Math.max(1, g.deck)));
   else setWater(0.16);
+  hear(S.chat ?? [], !prev);
   render();
   for (const ev of S.events) react(ev);
   if (g && prev?.game?.stamp !== g.stamp) openTask();
 
   // ต้องเตือนเฉพาะตอนที่เกมเพิ่งหันมารอเรา
-  const waitingFor = (game) => (game?.phase === 'favor' ? game.favor.target : game?.phase === 'over' ? null : game?.turn);
   const mine = g && waitingFor(g) === S.you;
   const was = waitingFor(prev?.game) === S.you;
   document.title = mine ? 'ตาคุณแล้ว! | แมวไม่อาบน้ำ' : 'แมวไม่อาบน้ำ';
-  if (mine && !was) {
-    sfx.play('turn');
-    navigator.vibrate?.(60);
-  }
+  if (mine && !was) nudge();
+  freshen();
+}
+
+/** ถึงตาเรา: เสียง สั่น และเขย่าจอ (iPhone ไม่ยอมให้เว็บสั่งสั่น จึงต้องมีเขย่าจอด้วย) */
+function nudge() {
+  sfx.play('turn');
+  navigator.vibrate?.([220, 90, 220]);
+  if (sheet && !sheet.phase) toast(S.game.phase === 'favor' ? 'มีคนอ้อนขอการ์ดคุณ' : 'ถึงตาคุณแล้ว');
+  const el = $('.game');
+  el.classList.remove('buzz');
+  void el.offsetWidth; // เริ่มแอนิเมชันใหม่แม้เพิ่งเขย่าไป
+  el.classList.add('buzz');
+}
+
+// ---------- อัปเดตหน้าเกมเอง ----------
+
+/** มีเวอร์ชันใหม่แล้ว: รอจังหวะที่ไม่กวนใคร แล้วโหลดใหม่ (กลับเข้าที่นั่งเดิมให้เอง) */
+function freshen() {
+  if (!isStale() || busy || sheet) return;
+  if (screen === 'home' ? document.activeElement?.tagName === 'INPUT' : isLocal() || ui.aim || (S.game && waitingFor(S.game) === S.you)) return;
+  reload();
+}
+
+function reload() {
+  if (screen === 'home') profile.name = $('#name').value.trim();
+  write('localStorage', 'me', profile);
+  write('sessionStorage', 'updated', true);
+  location.reload();
+}
+
+/** หน้าจอเจอสิ่งที่ไม่รู้จัก มักแปลว่าหน้านี้เก่ากว่าเซิร์ฟเวอร์ โหลดใหม่ 1 ครั้ง แต่ไม่วนซ้ำ */
+function rescue() {
+  if (isLocal() || Date.now() - (read('sessionStorage', 'rescued') ?? 0) < 60_000) return;
+  write('sessionStorage', 'rescued', Date.now());
+  reload();
 }
 
 function playText({ kind, cards, to, want }) {
@@ -255,6 +312,7 @@ function react(ev) {
   };
   switch (ev.t) {
     case 'emote':
+      sfx.say(ev.e, voice(ev.by));
       return bubble(ev.by, EMOTES[ev.e]);
     case 'waiting':
       return toast(`${ev.name} เข้ามารอเล่นรอบหน้า`);
@@ -349,6 +407,79 @@ function react(ev) {
   patch($('#feed'), feedHtml());
 }
 
+// ---------- แชท ----------
+
+/** เสียงของแมวแต่ละตัวสูงต่ำไม่เท่ากัน แต่ตัวเดิมเสียงเดิมเสมอ */
+const voice = (id) => 1.02 + ([...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 7) * 0.055;
+
+/** รับข้อความใหม่ first = เพิ่งเข้าห้อง ของเก่าไม่ต้องเด้งเตือน */
+function hear(list, first) {
+  const last = talk.at(-1)?.n ?? 0;
+  const news = list.filter((c) => c.n > last);
+  if (!news.length) return;
+  talk = [...talk, ...news].slice(-60);
+  patch($('#talk'), talkHtml());
+  $('#talk')?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+  if (first) return;
+  const reading = sheet?.chat;
+  const others = news.filter((c) => c.by !== S.you);
+  if (others.length) sfx.play('chat');
+  if (reading) return;
+  unread += others.length;
+  // รอให้โต๊ะวาดเสร็จก่อน จะได้รู้ว่าแมวตัวนั้นอยู่ตรงไหน
+  queueMicrotask(() => news.forEach((c) => bubble(c.by, c.text, 'said')));
+}
+
+const talkHtml = () => talk.length
+  ? talk.map((c) => `<li class="${c.by === S?.you ? 'mine' : ''}"><b>${esc(c.name)}</b><span>${esc(c.text)}</span></li>`).join('')
+  : '<li class="none">ยังไม่มีใครพิมพ์อะไร ทักก่อนเลย</li>';
+
+const chatHtml = () => `<h2>แชท</h2><ol class="talk" id="talk"></ol>
+  <div class="quick" aria-label="ข้อความด่วน มีเสียงพูด">${EMOTES.map((e, i) => btn('emote', e, { arg: i })).join('')}</div>
+  <form class="say" data-form="chat"><input id="chatbox" maxlength="100" autocomplete="off" enterkeyhint="send" aria-label="ข้อความ" placeholder="พิมพ์คุยกับเพื่อน" value="${esc(draft)}"><button class="btn main">ส่ง</button></form>`;
+
+const chatTool = () => `<button type="button" class="tool" data-do="chat" data-k="chat">แชท${unread ? `<i class="dot">${Math.min(unread, 99)}</i>` : ''}</button>`;
+
+// ---------- แต่งแมว ----------
+
+let lookTimer;
+/** เปลี่ยนหน้าตาแมว 1 อย่าง เพื่อนในห้องเห็นตามเกือบทันที */
+function setLook(look) {
+  profile.avatar = look;
+  drawDress();
+  clearTimeout(lookTimer);
+  lookTimer = setTimeout(saveLook, 500);
+}
+const wearing = (look, at, i) => look.map((v, k) => (k === at ? i : v)).join('-');
+
+const COLORS = { fur: (c) => c, mark: (c) => c, eye: ([a, b = a]) => `linear-gradient(90deg, ${a} 50%, ${b} 50%)` };
+
+const dressHtml = () => `<h2>แต่งแมวของคุณ</h2><div class="mirror" id="mirror"></div><div class="parts" id="parts" role="tablist"></div><div class="picks" id="picks"></div>
+  <div class="row">${btn('lucky', 'สุ่มให้หน่อย')}${btn('close', 'เสร็จแล้ว', { cls: 'main' })}</div>`;
+
+function drawDress() {
+  const look = parseLook(profile.avatar);
+  // แมวสีเดียวไม่มีลายให้เลือกสี
+  const keys = PART_KEYS.filter((k) => k !== 'mark' || look[1] > 0);
+  if (!keys.includes(ui.part)) ui.part = 'pat';
+  const at = PART_KEYS.indexOf(ui.part);
+  patch($('#mirror'), catFace(profile.avatar));
+  patch($('#parts'), keys.map((k) => `<button type="button" role="tab" class="part" data-do="part" data-arg="${k}" data-k="part${k}" aria-selected="${k === ui.part}">${PARTS[k].name}</button>`).join(''));
+  patch($('#picks'), PARTS[ui.part].options.map((name, i) => {
+    const paint = COLORS[ui.part]?.(LOOK_ART[ui.part][i]);
+    const inner = paint ? `<i style="background:${paint}"></i>` : catFace(wearing(look, at, i));
+    return `<button type="button" class="opt ${paint ? 'paint' : ''}" data-do="wear" data-arg="${i}" data-k="wear${i}" aria-pressed="${look[at] === i}">${inner}<span>${name}</span></button>`;
+  }).join(''));
+  if ($('#myface')) $('#myface').innerHTML = catFace(profile.avatar);
+}
+
+/** จำไว้ในเครื่อง และให้เพื่อนในห้องเห็นด้วย */
+function saveLook() {
+  clearTimeout(lookTimer);
+  write('localStorage', 'me', profile);
+  if (S && S.members.find((m) => m.id === S.you)?.avatar !== profile.avatar) net.send({ type: 'look', avatar: profile.avatar });
+}
+
 // ---------- ห้องรอ ----------
 
 function lobbyHtml() {
@@ -357,11 +488,12 @@ function lobbyHtml() {
   const seg = (key, value, label) =>
     `<button type="button" class="seg" data-do="set" data-arg="${key}:${value}" data-k="${key}${value}" aria-pressed="${settings[key] === value}" ${host ? '' : 'disabled'}>${label}</button>`;
   const online = members.filter((m) => m.online).length;
-  return `<header class="bar"><span class="code">${isLocal() ? 'ห้องฝึก' : `ห้อง ${S.code}`}</span><span class="tools">${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
+  return `<header class="bar"><span class="code">${isLocal() ? 'ห้องฝึก' : `ห้อง ${S.code}`}</span><span class="tools">${chatTool()}${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
     ${isLocal() ? '' : `<section class="invite"><p>บอกเลขนี้ให้เพื่อน หรือส่งลิงก์ไปเลย</p><strong>${S.code}</strong>
       <div class="row">${btn('copy', 'คัดลอกลิงก์')}${navigator.share ? btn('share', 'ส่งให้เพื่อน') : ''}</div></section>`}
     <section class="seats"><h2>${members.length} จาก ${MAX_PLAYERS} คน</h2>
-      <ul>${members.map((m) => `<li class="${m.online ? '' : 'away'}">${catFace(m.avatar)}
+      <ul>${members.map((m) => `<li data-id="${m.id}" class="${m.online ? '' : 'away'}">${m.id === S.you
+        ? `<button type="button" class="self" data-do="dress" data-k="dress">${catFace(m.avatar)}<span>แต่งแมว</span></button>` : catFace(m.avatar)}
         <b>${esc(m.name)}</b><small>${[m.id === S.you && 'คุณ', m.id === S.host && 'หัวห้อง', m.bot && 'บอท', !m.online && 'หลุดอยู่', m.wins && `ชนะ ${m.wins}`].filter(Boolean).join(', ')}</small>
         ${host && m.id !== S.you ? `<button type="button" class="kick" data-do="kick" data-arg="${m.id}" data-k="kick${m.id}" aria-label="เอา ${esc(m.name)} ออก">×</button>` : ''}</li>`).join('')}
         ${host && members.length < MAX_PLAYERS ? `<li class="add"><button type="button" data-do="bot" data-k="bot"><i>+</i>เพิ่มบอท</button></li>` : ''}</ul></section>
@@ -378,9 +510,9 @@ const tool = (action, label) => `<button type="button" class="tool" data-do="${a
 // ---------- โต๊ะเกม ----------
 
 const gameHtml = () => `<div class="game">
-  <header class="bar"><span class="code" id="where"></span><span class="tools">${tool('emotes', 'ส่งเสียง')}<span id="mute"></span>${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
-  <section class="cats" id="cats" aria-label="ผู้เล่น"></section>
-  <section class="table"><div class="piles" id="piles"></div><button type="button" class="feed" id="feed" data-do="log" aria-label="เปิดประวัติการเล่น"></button></section>
+  <header class="bar"><span class="code" id="where"></span><span class="tools"><span id="chat"></span><span id="mute"></span>${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
+  <section class="table" id="table"><div class="cats" id="cats"></div>
+    <div class="center"><div class="piles" id="piles"></div><button type="button" class="feed" id="feed" data-do="log" aria-label="เปิดประวัติการเล่น"></button></div></section>
   <section class="panel"><div id="timer"></div><div id="panel" aria-live="polite"></div></section>
   <section class="hand" id="hand" aria-label="การ์ดของคุณ"></section></div>`;
 
@@ -389,6 +521,7 @@ function render() {
   if (screen === 'lobby') return patch($('#lobby'), lobbyHtml());
   if (screen !== 'game') return;
   patch($('#where'), isLocal() ? 'ห้องฝึก' : `ห้อง ${S.code}`);
+  patch($('#chat'), chatTool());
   patch($('#mute'), tool('mute', sfx.isMuted() ? 'เปิดเสียง' : 'ปิดเสียง'));
   patch($('#cats'), catsHtml());
   patch($('#piles'), pilesHtml());
@@ -411,10 +544,27 @@ function renderTimer() {
 }
 const fuse = (left, total) => `<i style="--from:${left / total};animation-duration:${Math.round(left)}ms"></i>`;
 
+/** ผู้เล่นนั่งเป็นวงรอบโต๊ะ คุณอยู่ล่างสุดเสมอ คนถัดไปอยู่ทางซ้ายมือวนตามเข็มนาฬิกา */
 function catsHtml() {
   const g = S.game;
-  const n = g.players.length;
-  return `<ul class="${n > 10 ? 'many' : n > 5 ? 'some' : ''} ${g.dir < 0 ? 'back-way' : ''}">${g.players.map((p) => {
+  const table = $('#table');
+  const ring = seatRing(g.players.length, table.clientWidth, table.clientHeight);
+  const { size, w, h, line, spots, center } = ring;
+  for (const [k, v] of Object.entries({ size, w, h, cw: center.w, ch: center.h })) table.style.setProperty(`--${k}`, `${v}px`);
+  const start = Math.max(0, g.players.findIndex((p) => p.id === S.you));
+  const round = [...g.players.slice(start), ...g.players.slice(0, start)];
+  const now = g.phase === 'over' ? null : spots[round.findIndex((p) => p.id === g.turn)];
+  const at = (x, y) => `left:calc(50% + ${x.toFixed(1)}px);top:calc(50% + ${y.toFixed(1)}px)`;
+  let arrow = '';
+  if (now) {
+    // ลูกศรอยู่ด้านในข้างคนที่กำลังเล่น ชี้ไปทางคนต่อไป ถ้าโดนกองการ์ดบังก็ย้ายไปอยู่ข้างๆ แทน
+    const toward = now.turn + (g.dir < 0 ? 180 : 0);
+    const inward = 1 - (size / 2 + 17) / Math.max(1, Math.hypot(now.x, now.y));
+    let [x, y] = [now.x * inward, now.y * inward - 8];
+    if (Math.abs(x) < center.w / 2 + 8 && Math.abs(y) < center.h / 2 + 8) [x, y] = [now.x + Math.sign(Math.cos((toward * Math.PI) / 180)) * (size / 2 + 14), now.y - 4];
+    arrow = `<i class="way" style="${at(x, y)};rotate:${toward.toFixed(0)}deg"></i>`;
+  }
+  return `<svg class="rug" aria-hidden="true"><path d="M${line.filter((_, k) => k % 6 === 0).map((q) => `${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join('L')}Z"/></svg>${arrow}<ul aria-label="ผู้เล่น">${round.map((p, i) => {
     const { name, avatar } = who(p.id);
     const seat = S.members.find((m) => m.id === p.id);
     const turn = g.phase !== 'over' && g.turn === p.id;
@@ -423,7 +573,7 @@ function catsHtml() {
       g.pending?.target === p.id && 'hit', (g.favor ?? g.sneak)?.target === p.id && 'hit', p.alive && !seat?.online && 'away'].filter(Boolean).join(' ');
     const inner = `<span class="ring">${catFace(avatar, !p.alive)}</span><b>${esc(name)}</b>${
       p.alive ? `<span class="n" aria-label="${p.count} ใบ">${p.count}</span>` : ''}${turn && g.turnsLeft > 1 ? `<span class="x" aria-label="เหลือ ${g.turnsLeft} เทิร์น">×${g.turnsLeft}</span>` : ''}`;
-    return `<li data-id="${p.id}">${canAim
+    return `<li data-id="${p.id}" class="${spots[i].x < -5 ? 'west' : ''}" style="${at(spots[i].x, spots[i].y)}">${canAim
       ? `<button type="button" class="${cls}" data-do="aim" data-arg="${p.id}" data-k="aim${p.id}">${inner}</button>`
       : `<div class="${cls}">${inner}</div>`}</li>`;
   }).join('')}</ul>`;
@@ -438,10 +588,10 @@ function pilesHtml() {
   const top = g.discard.at(-1);
   const risk = Math.round((g.baths / Math.max(1, g.deck)) * 100);
   const myDraw = g.phase === 'play' && g.turn === S.you;
-  return `<div class="pile"><button type="button" class="deck" data-do="draw" data-k="deck" ${myDraw ? '' : 'disabled'} aria-label="กองจั่ว ${g.deck} ใบ"><svg aria-hidden="true"><use href="#dipper"/></svg></button>
-      <p><b>${g.deck} ใบ</b> มีขัน ${g.baths}</p></div>
-    <div class="risk"><strong>${risk}%</strong><span>โอกาสเจอขัน</span></div>
-    <div class="pile">${top ? card(top, { cls: 'top' }) : '<div class="card empty"></div>'}<p>กองทิ้ง</p></div>`;
+  return `<div class="pile"><button type="button" class="deck" data-do="draw" data-k="deck" ${myDraw ? '' : 'disabled'} aria-label="กองจั่ว ${g.deck} ใบ"><svg aria-hidden="true"><use href="#dipper"/></svg></button></div>
+    <div class="risk" aria-label="โอกาสเจอขัน ${risk}%"><strong>${risk}%</strong><span>เจอขัน</span></div>
+    <div class="pile" aria-label="กองทิ้ง">${top ? card(top, { cls: 'top' }) : '<div class="card empty"></div>'}</div>
+    <p class="left"><b>${g.deck} ใบ</b> มีขัน ${g.baths}</p>`;
 }
 
 const feedHtml = () => feed.slice(-2).map((t) => `<span>${esc(t)}</span>`).join('');
@@ -569,8 +719,10 @@ function openSheet(html, opts = {}) {
 }
 function closeSheet() {
   if (!sheet) return;
+  const { onClose } = sheet;
   sheet = null;
   $('#sheet').textContent = '';
+  onClose?.();
   if (lastFocus) document.querySelector(`[data-k="${lastFocus}"]`)?.focus({ preventScroll: true });
 }
 
@@ -652,14 +804,14 @@ function prankFx({ by, to, card: lost }) {
   }, $('#fx .flash') ? 1400 : 0);
 }
 
-function bubble(id, text) {
+function bubble(id, text, cls = '') {
   const spot = document.querySelector(`[data-id="${id}"]`)?.getBoundingClientRect();
   if (!spot) return;
-  const node = fx(`<div class="bubble">${esc(text)}</div>`, 2400);
+  const node = fx(`<div class="bubble ${cls}">${esc(text)}</div>`, cls ? 4200 : 2400);
   const x = Math.min(innerWidth - node.offsetWidth - 8, Math.max(8, spot.left + spot.width / 2 - node.offsetWidth / 2));
   node.style.left = `${x}px`;
-  node.style.top = `${spot.top + spot.height * 0.42}px`;
-  if (text === EMOTES[0]) sfx.play('meow');
+  // ข้อความยาวของแมวแถวล่างให้ลอยขึ้น ไม่ให้ล้นจอ
+  node.style.top = `${Math.min(spot.top + spot.height * 0.42, innerHeight - node.offsetHeight - 12)}px`;
 }
 
 function splash({ by, saved }) {
@@ -690,11 +842,19 @@ const DO = {
   create: () => takeProfile() && connect(OnlineNet, { type: 'create', ...profile }),
   join: (code) => takeProfile() && joinRoom(code),
   solo: () => takeProfile() && connect(LocalNet, { ...profile, bots: 3 }),
-  avatar() {
-    profile.avatar = (profile.avatar + 1) % AVATARS;
-    write('localStorage', 'me', profile);
-    $('#myface').innerHTML = catFace(profile.avatar);
+  dress() {
+    openSheet(dressHtml(), { screen: true, onClose: saveLook });
+    drawDress();
   },
+  part(k) {
+    ui.part = k;
+    drawDress();
+    $('#picks').scrollTop = 0;
+  },
+  wear(i) {
+    setLook(wearing(parseLook(profile.avatar), PART_KEYS.indexOf(ui.part), Number(i)));
+  },
+  lucky: () => setLook(randomLook()),
   help: () => openSheet(helpHtml()),
   close: () => closeSheet(),
   leave: () => openSheet(`<h2>ออกจากห้องนี้ไหม</h2><p>${S.game && S.game.phase !== 'over' && me()?.alive ? 'ถ้าออกตอนนี้ คุณจะตกรอบทันที' : 'กลับเข้ามาใหม่ได้ด้วยเลขห้องเดิม'}</p>
@@ -728,7 +888,16 @@ const DO = {
     sfx.toggleMute();
     render();
   },
-  emotes: () => openSheet(`<h2>ส่งเสียงบอกเพื่อน</h2><div class="row emotes">${EMOTES.map((e, i) => btn('emote', e, { arg: i })).join('')}</div>`),
+  chat() {
+    unread = 0;
+    document.querySelectorAll('.said').forEach((el) => el.remove());
+    openSheet(chatHtml(), { chat: true, onClose: () => render() });
+    patch($('#talk'), talkHtml());
+    $('#talk').lastElementChild.scrollIntoView({ block: 'nearest' });
+    // บนมือถือไม่เปิดคีย์บอร์ดเอง จะได้เห็นปุ่มข้อความด่วนก่อน
+    if (matchMedia('(pointer: fine)').matches) $('#chatbox').focus();
+    render();
+  },
   emote(i) {
     net.send({ type: 'emote', e: Number(i) });
     closeSheet();
@@ -826,10 +995,20 @@ document.addEventListener('input', (e) => {
     ui.hidePos = Number(e.target.value);
     $('#hidelabel').textContent = hideLabel();
   }
+  if (e.target.id === 'chatbox') draft = e.target.value;
   if (e.target.id === 'code') e.target.value = e.target.value.replace(/\D/g, '');
 });
 document.addEventListener('submit', (e) => {
   e.preventDefault();
+  if (e.target.dataset.form === 'chat') {
+    const text = draft.trim();
+    if (!text) return;
+    if (Date.now() - said < 800) return toast('พิมพ์เร็วไปนิด รอแป๊บนึง');
+    said = Date.now();
+    net.send({ type: 'chat', text });
+    draft = $('#chatbox').value = '';
+    return;
+  }
   const code = $('#code').value;
   if (!/^\d{5}$/.test(code)) return toast('เลขห้องมี 5 หลัก');
   if (takeProfile()) joinRoom(code);
@@ -842,7 +1021,7 @@ document.addEventListener('keydown', (e) => {
     } else if (screen === 'game') DO.cancel();
   }
   if (e.key === 'Tab' && sheet) {
-    const stops = [...document.querySelectorAll('#sheet button:not(:disabled)')];
+    const stops = [...document.querySelectorAll('#sheet :is(button, input):not(:disabled)')];
     const edge = e.shiftKey ? stops[0] : stops.at(-1);
     if (document.activeElement === edge || !$('#sheet').contains(document.activeElement)) {
       e.preventDefault();
@@ -850,6 +1029,12 @@ document.addEventListener('keydown', (e) => {
     }
   }
 });
+
+// คีย์บอร์ดมือถือเด้งขึ้นมา: ยกหน้าต่างซ้อนขึ้นให้พ้น ช่องพิมพ์จะได้ไม่โดนบัง
+const view = globalThis.visualViewport;
+const lift = () => document.documentElement.style.setProperty('--kb', `${view.scale > 1.05 ? 0 : Math.max(0, Math.round(innerHeight - view.height - view.offsetTop))}px`); // ซูมจออยู่ไม่นับ
+view?.addEventListener('resize', lift);
+view?.addEventListener('scroll', lift);
 
 // ---------- เริ่ม ----------
 
@@ -859,4 +1044,9 @@ goHome();
 // รีเฟรชหน้าในแท็บเดิม: กลับเข้าที่นั่งเดิมให้เลย
 if (seat && (!linkCode || linkCode === seat.code)) {
   connect(OnlineNet, { type: 'join', ...profile, code: seat.code, token: seat.token, resume: true });
+}
+if (!SOLO) watchUpdates(freshen);
+if (read('sessionStorage', 'updated')) {
+  write('sessionStorage', 'updated', null);
+  toast(seat ? 'อัปเดตเกมแล้ว แตะจอ 1 ครั้งเพื่อเปิดเสียง' : 'อัปเดตเกมเป็นเวอร์ชันใหม่แล้ว');
 }

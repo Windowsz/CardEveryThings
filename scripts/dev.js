@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildId } from '../lib/build.js';
 import { attachRealtime } from '../lib/realtime.js';
 import { findRedisUrl, RedisStore } from '../lib/redis-store.js';
 import { Hub, MemoryStore } from '../public/shared/hub.js';
@@ -16,6 +17,7 @@ const TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
   '.webmanifest': 'application/manifest+json',
   '.txt': 'text/plain; charset=utf-8',
 };
@@ -23,6 +25,10 @@ const TYPES = {
 export function startDev({ port = 3000, store } = {}) {
   const server = http.createServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://x');
+    if (pathname === '/api/ws') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      return res.end(JSON.stringify({ ok: true, build: buildId() }));
+    }
     const file = path.join(ROOT, decodeURIComponent(pathname === '/' ? '/index.html' : pathname));
     try {
       if (!file.startsWith(ROOT + path.sep)) throw new Error('outside');

@@ -2,6 +2,7 @@
 // ทุกฟังก์ชันรับ now เข้ามา เพื่อให้เครื่องไหนก็เดินเกมต่อจากเครื่องอื่นได้
 import { EMOTES, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS } from './cards.js';
 import { Game, RuleError, secureRandom } from './engine.js';
+import { cleanLook, parseLook } from './looks.js';
 import { BOT_NAMES, decide, prankTarget, wantsNope } from './bots.js';
 
 const SEC = 1000;
@@ -11,6 +12,9 @@ const RETURN_MS = 12 * SEC; // กลับมาทันตอนเป็น�
 const SEEN_TIMEOUT = 75 * SEC;
 const HOST_AWAY = 60 * SEC;
 const LOBBY_AWAY = 5 * 60 * SEC;
+const CHAT_KEEP = 20; // เก็บย้อนหลังไว้ให้คนที่เพิ่งเข้ามาหรือเน็ตหลุด
+const CHAT_MAX = 100;
+const CHAT_GAP = 0.7 * SEC;
 const BOT_PRANK = 0.15; // โอกาสต่อเทิร์นที่บอทเปียกจะลุกมาแกล้ง
 
 const uid = () => globalThis.crypto.randomUUID().replaceAll('-', '');
@@ -47,18 +51,20 @@ function cleanName(raw) {
   return [...name].slice(0, 14).join('');
 }
 
+/** ข้อความแชท: เก็บอีโมจิแบบต่อกันได้ แต่ตัดอักขระที่มองไม่เห็นทิ้ง */
+function cleanChat(raw) {
+  const text = String(raw ?? '')
+    .normalize('NFC')
+    .replace(/(?!\u200d)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(text) ? [...text].slice(0, CHAT_MAX).join('') : '';
+}
+
 function uniqueName(room, wanted, ownId = null) {
   const taken = new Set(room.members.filter((m) => m.id !== ownId).map((m) => m.name));
   if (!taken.has(wanted)) return wanted;
   for (let i = 2; ; i++) if (!taken.has(`${wanted} ${i}`)) return `${wanted} ${i}`;
-}
-
-function freeAvatar(room, wanted) {
-  const taken = new Set(room.members.map((m) => m.avatar));
-  const all = Array.from({ length: MAX_PLAYERS }, (_, i) => i);
-  if (all.includes(wanted) && !taken.has(wanted)) return wanted;
-  const free = all.filter((i) => !taken.has(i));
-  return free[Math.floor(secureRandom() * free.length)];
 }
 
 function addMember(room, { name, avatar, bot = false, sid = null }, now) {
@@ -67,7 +73,7 @@ function addMember(room, { name, avatar, bot = false, sid = null }, now) {
     id: `p${uid().slice(0, 8)}`,
     token: bot ? null : uid(),
     name: uniqueName(room, name),
-    avatar: freeAvatar(room, avatar),
+    avatar: cleanLook(avatar),
     bot,
     sid,
     online: true,
@@ -86,6 +92,7 @@ export function join(room, { name, avatar, token, sid, resume }, now) {
   if (member?.online && !resume) member = null;
   if (member) {
     Object.assign(member, { sid, online: true, seen: now });
+    if (!resume && parseLook(avatar)) member.avatar = cleanLook(avatar); // แต่งแมวมาใหม่จากหน้าแรก
   } else {
     const clean = cleanName(name);
     if (!clean) throw new RuleError('ใส่ชื่อก่อนนะ');
@@ -180,6 +187,19 @@ export function command(room, id, msg, now) {
     case 'emote':
       if (!Number.isInteger(msg.e) || !EMOTES[msg.e]) return;
       room.events.push({ t: 'emote', by: id, e: msg.e, only: null });
+      break;
+    case 'chat': {
+      const text = cleanChat(msg.text);
+      if (!text) return;
+      if (now - (me.spoke ?? 0) < CHAT_GAP) throw new RuleError('พิมพ์เร็วไปนิด รอแป๊บนึง');
+      me.spoke = now;
+      const past = room.chat ?? [];
+      const n = (past.at(-1)?.n ?? 0) + 1;
+      room.chat = [...past.slice(1 - CHAT_KEEP), { n, by: id, name: me.name, text }];
+      break;
+    }
+    case 'look': // มีผลกับหน้าตาในห้องรอทันที ส่วนเกมที่กำลังเล่นอยู่ใช้หน้าเดิมจนจบ
+      me.avatar = cleanLook(msg.avatar);
       break;
     case 'leave':
       remove(room, id);
@@ -340,8 +360,11 @@ function planBots(room, now) {
   return plan;
 }
 
-/** ข้อความสถานะทั้งหมดที่ส่งให้ผู้เล่นคนหนึ่ง ไม่มี token หรือไพ่คนอื่นหลุดไป */
-export function viewFor(room, id, now) {
+/**
+ * ข้อความสถานะทั้งหมดที่ส่งให้ผู้เล่นคนหนึ่ง ไม่มี token หรือไพ่คนอื่นหลุดไป
+ * heard = เลขข้อความแชทล่าสุดที่สายนี้ได้ไปแล้ว จะได้ไม่ต้องส่งประวัติซ้ำทุกครั้ง
+ */
+export function viewFor(room, id, now, heard = 0) {
   const { game } = room;
   return {
     type: 'state',
@@ -356,6 +379,7 @@ export function viewFor(room, id, now) {
     game: game && game.view(id),
     left: game ? Math.max(0, room.clock.deadline - now) : 0,
     total: room.clock.total,
+    chat: (room.chat ?? []).filter((c) => c.n > heard),
     events: room.events.map(({ only, ...ev }) => ({ ...ev, ...only?.[id] })),
   };
 }

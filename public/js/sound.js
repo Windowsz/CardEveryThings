@@ -19,7 +19,34 @@ export function unlock() {
   try {
     ctx ??= new AudioContext();
     if (ctx.state === 'suspended') ctx.resume();
+    loadWords();
   } catch {}
+}
+
+// เสียงพูดของข้อความด่วน เรียงตาม EMOTES ใน cards.js
+const WORDS = ['meow', 'haha', 'later', 'safe', 'hurry', 'sorry'];
+const clips = [];
+let loading = false;
+function loadWords() {
+  if (loading) return;
+  loading = true;
+  WORDS.forEach(async (word, i) => {
+    try {
+      const res = await fetch(`sounds/${word}.mp3`);
+      clips[i] = await ctx.decodeAudioData(await res.arrayBuffer());
+    } catch {} // โหลดไม่ได้ก็ร้องเหมียวแทน
+  });
+}
+
+/** พูดข้อความด่วน pitch สูงกว่า 1 = เสียงเล็กแบบแมว */
+export function say(i, pitch = 1.15) {
+  if (muted || !ctx || ctx.state !== 'running') return;
+  if (!clips[i]) return play('meow');
+  const src = ctx.createBufferSource();
+  src.buffer = clips[i];
+  src.playbackRate.value = pitch;
+  src.connect(ctx.destination);
+  src.start();
 }
 
 function tone(freq, at, len, { type = 'triangle', gain = 0.14, to = freq } = {}) {
@@ -55,7 +82,8 @@ function noise(at, len, from, to) {
 }
 
 const SOUNDS = {
-  turn: () => [tone(660, 0, 0.14), tone(880, 0.13, 0.22)],
+  turn: () => [tone(660, 0, 0.14), tone(880, 0.13, 0.22), tone(1175, 0.3, 0.26)],
+  chat: () => tone(980, 0, 0.09, { gain: 0.07, to: 1240 }),
   card: () => tone(420, 0, 0.09, { to: 620 }),
   draw: () => noise(0, 0.12, 1800, 900),
   nope: () => tone(320, 0, 0.28, { type: 'sawtooth', gain: 0.09, to: 120 }),

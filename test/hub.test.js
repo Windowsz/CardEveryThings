@@ -60,7 +60,6 @@ async function room(n, { hubs = 1 } = {}) {
 test('15 คนบน 3 เครื่อง เล่นจนจบเกม ทุกคนเห็นตรงกัน', async () => {
   const { clients } = await room(15, { hubs: 3 });
   assert.equal(clients[0].state.members.length, 15);
-  assert.equal(new Set(clients[0].state.members.map((m) => m.avatar)).size, 15);
 
   const extra = new Client(clients[1].hub);
   await extra.send({ type: 'join', code: clients[0].me.code, name: 'คนที่ 16' });
@@ -207,4 +206,48 @@ test('ข้อความเพี้ยนไม่ทำให้ระบ�
   assert.equal(lost.error.code, 'no-room');
   await lost.send({ type: 'join', code: '00000', name: 'a' });
   assert.equal(lost.error.code, 'no-room');
+});
+
+test('แชท: ทุกเครื่องได้ครบ ไม่ส่งซ้ำ และคนเข้าใหม่เห็นย้อนหลัง', async () => {
+  const { clients } = await room(3, { hubs: 3 });
+  const [a, b, c] = clients;
+  const heard = (x) => x.inbox.flatMap((m) => m.chat ?? []).map((m) => m.text);
+  await a.send({ type: 'chat', text: '  หวัดดี\u202e <b>ทุกคน</b>  👨‍👩‍👧 ' });
+  await flush();
+  await a.send({ type: 'chat', text: 'รัวๆ' });
+  assert.match(a.error.msg, /เร็วไป/);
+  for (const text of ['', '   ', '\u200d\u200d', null]) await b.send({ type: 'chat', text });
+  await b.send({ type: 'chat', text: 'ก'.repeat(500) });
+  await b.send({ type: 'start' }); // มีสถานะใหม่ตามมาอีก แชทเก่าต้องไม่มาซ้ำ
+  await a.send({ type: 'start' });
+  await flush();
+  for (const x of clients) assert.deepEqual(heard(x), ['หวัดดี <b>ทุกคน</b> 👨‍👩‍👧', 'ก'.repeat(100)]);
+  for (let i = 0; i < 30; i++) {
+    await pass(1000);
+    await c.send({ type: 'chat', text: `ข้อความ ${i}` });
+  }
+  const late = new Client(a.hub);
+  await late.send({ type: 'join', code: a.me.code, name: 'มาช้า' });
+  assert.equal(heard(late).length, 20);
+  assert.equal(heard(late).at(-1), 'ข้อความ 29');
+  assert.equal(late.state.chat.at(-1).name, 'คน2');
+});
+
+test('แต่งแมว: เห็นทันทีในห้องรอ ค่าเพี้ยนได้แมวสุ่ม และเกมที่เล่นอยู่ใช้หน้าเดิม', async () => {
+  const { clients } = await room(2);
+  const [a, b] = clients;
+  const seen = () => b.state.members.find((m) => m.id === a.me.id).avatar;
+  await a.send({ type: 'look', avatar: '11-10-8-7-3-7-3-6' });
+  await flush();
+  assert.equal(seen(), '11-10-8-7-3-7-3-6');
+  await a.send({ type: 'start' });
+  await a.send({ type: 'look', avatar: '1-0-0-0-0-0-0-0' });
+  await flush();
+  assert.equal(b.state.roster[a.me.id].avatar, '11-10-8-7-3-7-3-6');
+  assert.equal(seen(), '1-0-0-0-0-0-0-0');
+  for (const avatar of ['99-0-0-0-0-0-0-0', '1-2-3', '"><script>', {}, null, -1, 1.5]) {
+    await a.send({ type: 'look', avatar });
+    await flush();
+    assert.match(seen(), /^\d+(-\d+){7}$/);
+  }
 });
