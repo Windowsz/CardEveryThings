@@ -78,7 +78,7 @@ const btn = (action, label, { arg = '', cls = '', off = false } = {}) =>
   `<button type="button" class="btn ${cls}" data-do="${action}" data-arg="${esc(arg)}" data-k="${action}${esc(arg)}" ${off ? 'disabled' : ''}>${label}</button>`;
 
 function card(type, { count = 1, tag = 'div', attrs = '', cls = '', note = '' } = {}) {
-  return `<${tag} class="card ${cls}" style="--c:${CARD_COLOR[type]}" ${attrs}>${cardArt(type)}
+  return `<${tag} class="card ${type} ${cls}" style="--c:${CARD_COLOR[type]}" ${attrs}>${cardArt(type)}
     <span class="card-name">${cardName(type)}</span>${count > 1 ? `<span class="count">${count}</span>` : ''}${
     note ? `<span class="note">${note}</span>` : ''}</${tag}>`;
 }
