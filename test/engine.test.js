@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Game, RuleError } from '../public/shared/engine.js';
+import { Game, RuleError, shuffle } from '../public/shared/engine.js';
 import { seeded } from './helpers/seeded.js';
 
 const ids = (n) => Array.from({ length: n }, (_, i) => `p${i}`);
@@ -137,8 +137,49 @@ test('ตาแมวเห็นคนเดียว และ view ไม่�
   g.tick();
   const ev = g.drainEvents().find((e) => e.t === 'peek');
   assert.deepEqual(ev.only, { a: { cards: ['siam', 'bath', 'korat'] } });
-  const seen = JSON.stringify(g.view('a'));
-  for (const secret of ['copper', 'konja', 'korat', 'siam']) assert.ok(!seen.includes(secret), secret);
+  assert.deepEqual(g.view('a').spy.cards, ['siam', 'bath', 'korat']);
+  for (const secret of ['copper', 'konja']) assert.ok(!JSON.stringify(g.view('a')).includes(secret), secret);
+  for (const secret of ['konja', 'korat', 'siam']) assert.ok(!JSON.stringify(g.view('b')).includes(secret), secret);
+});
+
+test('สิ่งที่ส่องไว้ตรงกับกองเสมอ ถ้าไม่ตรงแล้วต้องบอกเหตุผล และจั่วซ้ำได้เฉพาะตอนโดน ×2', () => {
+  const why = new Set();
+  for (let seed = 1; seed <= 250; seed++) {
+    const rand = seeded(seed);
+    const pick = (list) => list[Math.floor(rand() * list.length)];
+    const g = new Game(ids(2 + (seed % 5)), { rand });
+    for (const id of g.order) g.hands[id].push('peek', 'peek');
+    for (let i = 0; i < 600 && g.phase !== 'over'; i++) {
+      const { turn, turnsLeft, deck, phase } = g;
+      const wet = g.out.find((id) => g.prankState(id) === 'ready');
+      const card = pick([...g.hand(turn), 'peek']);
+      try {
+        if (rand() < 0.01) g.forfeit(pick(g.alive));
+        else if (wet && rand() < 0.1) g.prank(wet, null);
+        else if (phase === 'hide') g.hide(turn, pick([0, 1, 2, deck.length]));
+        else if (phase === 'arrange' && deck.length > 2) g.arrange(turn, shuffle([0, 1, 2], rand));
+        else if (phase === 'play' && rand() < 0.6) g.play(turn, { card, target: pick(g.alive) });
+        else g.tick();
+      } catch (err) {
+        if (!(err instanceof RuleError)) throw err;
+      }
+      const draws = g.drainEvents().filter((e) => e.t === 'draw');
+      assert.ok(draws.length <= 1);
+      if (draws.length && g.phase === 'play' && g.turn === turn) {
+        assert.equal(g.turnsLeft, turnsLeft - 1);
+        assert.ok(g.view(turn).passed, 'ต้องบอกได้ว่าใครส่งตามา');
+      }
+      for (const [id, spy] of Object.entries(g.spied)) {
+        assert.ok(g.alive.includes(id));
+        if (spy.why) why.add(spy.why.t);
+        else {
+          const rest = spy.cards.slice(spy.gone);
+          assert.deepEqual(g.deck.slice(0, rest.length), rest, `seed ${seed} step ${i}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual([...why].sort(), ['arrange', 'hidden', 'left', 'prank', 'scratch']);
 });
 
 test('คนออกกลางเกมทุกจังหวะ จำนวนขันยังพอดีเสมอ', () => {
@@ -377,7 +418,7 @@ test('แมวเปียกแกล้งได้ตาละ 1 ตัว �
 
 test('เกมที่เริ่มไว้ก่อนอัปเดตเล่นต่อได้', () => {
   const data = JSON.parse(JSON.stringify(new Game(ids(4), { rand: seeded(2) })));
-  for (const key of ['dir', 'pranks', 'pranked', 'sneak']) delete data[key];
+  for (const key of ['dir', 'pranks', 'pranked', 'sneak', 'spied']) delete data[key];
   const g = Game.from(data, seeded(4));
   while (g.phase !== 'over') {
     for (const id of g.out) if (g.prankState(id) === 'ready') g.prank(id);

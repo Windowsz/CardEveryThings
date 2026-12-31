@@ -151,6 +151,7 @@ function joinRoom(code) {
 
 function goHome(message) {
   net?.close();
+  clearTimeout(arranging);
   net = S = null;
   busy = false;
   closeSheet(true);
@@ -227,6 +228,8 @@ function handle(msg) {
   }
 }
 
+let spyAt = 0; // เคยเปิดหน้าส่องการ์ดครั้งไหนให้ดูไปแล้ว
+let arranging;
 function update(next) {
   const prev = S;
   S = next;
@@ -238,8 +241,14 @@ function update(next) {
     if (g.phase === 'hide' && prev?.game?.phase !== 'hide') ui.hidePos = Math.floor(g.deck / 2);
     if (sheet?.phase && (g.phase !== sheet.phase || g.turn !== S.you)) closeSheet(true);
     if (g.top) ui.order = g.top.map((_, i) => i);
+    clearTimeout(arranging);
+    // ใกล้หมดเวลาแล้วยังไม่กดวาง: ส่งลำดับที่เห็นบนจอไปให้ ไม่ใช่ลำดับเดิม
+    if (g.top) arranging = setTimeout(() => DO.arrange(), Math.max(0, S.left - 1200));
   }
   if (ui.aim?.prank && g?.prank !== 'ready') ui.aim = null;
+  const spy = g?.spy;
+  const valid = spy && !spy.gone && !spy.why;
+  if (sheet?.spy && !valid) closeSheet(); // กองเปลี่ยนแล้ว อย่าค้างของเก่าไว้ให้เข้าใจผิด
   show(g ? 'game' : 'lobby');
   if (g) setWater(g.phase === 'over' ? 0.12 : 0.1 + 0.72 * (g.baths / Math.max(1, g.deck)));
   else setWater(0.16);
@@ -247,6 +256,12 @@ function update(next) {
   render();
   for (const ev of S.events) react(ev);
   if (g && prev?.game?.stamp !== g.stamp) openTask();
+  // เปิดจากสถานะ ไม่ใช่จากเหตุการณ์ เน็ตหลุดหรือข้อความหายก็ยังได้ดู
+  if (!spy) spyAt = 0;
+  else if (valid && spy.at && spy.at !== spyAt && g.turn === S.you) {
+    spyAt = spy.at;
+    openSheet(peekHtml(spy.cards), { spy: true });
+  }
 
   // ต้องเตือนเฉพาะตอนที่เกมเพิ่งหันมารอเรา
   const mine = g && waitingFor(g) === S.you;
@@ -320,6 +335,9 @@ function react(ev) {
       feed = [];
       say(`เริ่มเกม ${by}เล่นก่อน`);
       break;
+    case 'timeup':
+      if (mine) toast('หมดเวลา เกมจั่วให้แล้ว');
+      break;
     case 'draw':
       say(`${by}${ev.bottom ? 'ล้วงใต้กอง' : 'จั่ว'}${ev.card ? `ได้${cardName(ev.card)}` : ev.bottom ? 'ไป 1 ใบ' : 'การ์ด'}`);
       if (ev.card) flash(ev.card, ev.bottom ? 'ล้วงใต้กองได้' : 'จั่วได้');
@@ -336,6 +354,7 @@ function react(ev) {
       break;
     case 'cancelled':
       say(`การ์ดของ${sp(ev.by)}ไม่มีผล`);
+      if (mine) toast('โดนเมิน! การ์ดของคุณไม่มีผล');
       break;
     case 'pass':
       say(`${by}${ev.kind === 'point' ? 'ชี้เป้า' : 'โบ้ย'}ให้${sp(ev.to)}เล่น ${ev.turns} เทิร์น`);
@@ -361,7 +380,6 @@ function react(ev) {
       break;
     case 'peek':
       say(`${by}แอบส่องกองจั่ว`);
-      if (ev.cards) openSheet(peekHtml(ev.cards));
       break;
     case 'arrange':
       say(`${by}เรียงการ์ดบนกองใหม่แล้ว`);
@@ -387,7 +405,7 @@ function react(ev) {
       say(`${by}เก็บ${cardName(ev.card)}จากกองทิ้ง`);
       break;
     case 'bath':
-      say(ev.saved ? `${by}จั่วเจอขัน แต่หนีทัน!` : `${by}จั่วเจอขัน!`);
+      say(`${by}${ev.bottom ? 'ล้วงใต้กอง' : 'จั่ว'}เจอขัน${ev.saved ? ' แต่หนีทัน!' : '!'}`);
       splash(ev);
       break;
     case 'hidden':
@@ -668,12 +686,24 @@ function panelHtml() {
 
   if (mine) {
     const kinds = new Set(g.hand).size;
-    return box(g.turnsLeft > 1 ? `ตาคุณแล้ว เหลืออีก ${g.turnsLeft} เทิร์น` : 'ตาคุณแล้ว', 'แตะการ์ดเพื่อเล่นกี่ใบก็ได้ แล้วจั่วเพื่อจบเทิร์น',
+    const title = g.turnsLeft > 1 ? `โดน ×${g.turnsLeft} ต้องเล่น ${g.turnsLeft} รอบ` : g.passed ? 'ยังเป็นตาคุณ เหลืออีก 1 รอบ' : 'ตาคุณแล้ว';
+    const notes = [S.roster[g.passed] ? `เพราะ${sp(g.passed)}ส่งตามาให้` : '', spyNote(g.spy)].filter(Boolean);
+    return box(title, esc(notes.join(' ').trim()) || 'แตะการ์ดเพื่อเล่นกี่ใบก็ได้ แล้วจั่วเพื่อจบเทิร์น',
       btn('draw', 'จั่วการ์ด', { cls: 'main' }) + (kinds >= 5 && g.discard.length ? btn('five', 'ใช้ชุด 5 แบบ') : ''));
   }
   const alive = g.players.filter((p) => p.alive).map((p) => p.id);
   const gap = ((alive.indexOf(S.you) - alive.indexOf(g.turn)) * (g.dir ?? 1) + alive.length) % alive.length;
   return box(`ตาของ ${name(g.turn)}${g.turnsLeft > 1 ? ` เหลือ ${g.turnsLeft} เทิร์น` : ''}`, gap === 1 ? 'คนต่อไปคือคุณ' : `อีก ${gap} คนจะถึงตาคุณ`);
+}
+
+/** สิ่งที่ส่องไว้ไม่ตรงกับกองแล้ว บอกเหตุผล จะได้ไม่คิดว่าตาแมวหลอก */
+function spyNote(spy) {
+  if (!spy) return '';
+  if (spy.why) {
+    const what = { hidden: 'ซ่อนขันกลับเข้ากอง', scratch: 'ตะกุยกอง', prank: 'สะบัดน้ำใส่กอง', arrange: 'เรียงกองใหม่', left: 'ออกจากเกม' }[spy.why.t];
+    return `ที่ส่องไว้ไม่ตรงแล้ว ${subject(spy.why.by)}${what}`;
+  }
+  return spy.gone >= spy.cards.length ? 'ใบที่ส่องไว้ถูกจั่วไปหมดแล้ว' : '';
 }
 
 const hideLabel = () => (ui.hidePos === 0 ? (S.game.turnsLeft > 1 ? 'บนสุด แต่คุณต้องจั่วอีก ระวังเจอเอง' : 'บนสุด คนต่อไปเจอแน่') : ui.hidePos >= S.game.deck ? 'ล่างสุดของกอง' : `ใบที่ ${ui.hidePos + 1} จากบน`);
