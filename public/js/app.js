@@ -2,6 +2,7 @@ import { CARDS, EMOTES, EXTRAS, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS, ty
 import { cleanLook, parseLook, PART_KEYS, PARTS, randomLook } from '../shared/looks.js';
 import { CARD_COLOR, cardArt, catFace, hero, LOOK_ART, sprite } from './art.js';
 import { LocalNet, OnlineNet } from './net.js';
+import { NEWS, unseen } from './news.js';
 import { seatRing } from './ring.js';
 import * as sfx from './sound.js';
 import { isStale, watchUpdates } from './updates.js';
@@ -93,6 +94,34 @@ function toast(text) {
   toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 3200);
 }
 
+// ---------- มีอะไรใหม่ ----------
+
+// คนที่เพิ่งมาเล่นครั้งแรกไม่ต้องเห็นประกาศ ทุกอย่างใหม่สำหรับเขาอยู่แล้ว
+if (!profile.name && read('localStorage', 'news') === null) write('localStorage', 'news', NEWS[0].id);
+let newsCount = unseen(read('localStorage', 'news'));
+
+function newsHtml(fresh) {
+  const n = Math.max(1, fresh);
+  const old = NEWS.slice(n);
+  return `<h2>มีอะไรใหม่</h2>${NEWS.slice(0, n).map((x) => `<h3>${x.title}</h3><p>${x.text}</p>${x.cards ? glossary(x.cards) : ''}`).join('')}
+    ${old.length ? `<h3>ก่อนหน้านี้</h3><ul>${old.map((x) => `<li><b>${x.title}</b> ${x.text}</li>`).join('')}</ul>` : ''}
+    ${btn('close', 'เข้าใจแล้ว', { cls: 'main' })}`;
+}
+
+function openNews() {
+  const fresh = newsCount;
+  newsCount = 0;
+  write('localStorage', 'news', NEWS[0].id);
+  openSheet(newsHtml(fresh), { screen: true });
+  $('#newsdot')?.remove();
+  render();
+}
+
+/** เด้งให้เองครั้งเดียว เฉพาะตอนที่ไม่ได้เล่นอยู่ */
+function announce() {
+  if (newsCount && !sheet && !busy && (screen === 'home' || screen === 'lobby')) openNews();
+}
+
 // ---------- หน้าแรก ----------
 
 function homeHtml() {
@@ -118,7 +147,8 @@ function homeHtml() {
         <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done" value="${esc(profile.name)}" placeholder="เช่น มิ้น"></div>
       </div>
       ${SOLO ? btn('solo', 'เล่นกับบอท', { cls: 'main' }) : online}
-      <div class="row">${SOLO ? '' : btn('solo', 'ฝึกเล่นกับบอท', { cls: 'plain' })}${btn('help', 'วิธีเล่น', { cls: 'plain' })}</div>
+      <div class="row">${SOLO ? '' : btn('solo', 'ฝึกเล่นกับบอท', { cls: 'plain' })}${btn('help', 'วิธีเล่น', { cls: 'plain' })}${
+        btn('news', `มีอะไรใหม่${newsCount ? '<i class="dot" id="newsdot">!</i>' : ''}`, { cls: 'plain' })}</div>
     </div></div>`;
 }
 
@@ -279,6 +309,7 @@ function update(next) {
   document.title = mine ? 'ตาคุณแล้ว! | แมวไม่อาบน้ำ' : 'แมวไม่อาบน้ำ';
   if (mine && !was) nudge();
   freshen();
+  if (screen === 'lobby') announce();
 }
 
 /** ถึงตาเรา: เสียง สั่น และเขย่าจอ (iPhone ไม่ยอมให้เว็บสั่งสั่น จึงต้องมีเขย่าจอด้วย) */
@@ -698,9 +729,11 @@ function panelHtml() {
   if (g.phase === 'over') {
     const mePlace = g.out.indexOf(S.you);
     const text = g.winner === S.you ? 'แมวตัวอื่นเปียกหมดแล้ว' : mePlace >= 0 ? `คุณได้ที่ ${g.players.length - mePlace} จาก ${g.players.length}` : '';
+    // เล่นติดกันหลายรอบจะไม่ผ่านห้องรอเลย บอกตรงนี้แทน
+    const news = newsCount ? btn('news', 'มีอะไรใหม่') : '';
     return isHost()
-      ? box('จบเกม', text, btn('start', 'เล่นอีกรอบ', { cls: 'main' }) + btn('lobby', 'กลับห้องรอ'))
-      : box('จบเกม', `${text} รอ ${esc(who(S.host).name)} เริ่มรอบใหม่`);
+      ? box('จบเกม', text, btn('start', 'เล่นอีกรอบ', { cls: 'main' }) + btn('lobby', 'กลับห้องรอ') + news)
+      : box('จบเกม', `${text} รอ ${esc(who(S.host).name)} เริ่มรอบใหม่`, news);
   }
 
   if (g.phase === 'pending') {
@@ -984,6 +1017,7 @@ const DO = {
   },
   lucky: () => setLook(randomLook()),
   help: () => openSheet(helpHtml()),
+  news: openNews,
   close: () => closeSheet(),
   leave: () => openSheet(`<h2>ออกจากห้องนี้ไหม</h2><p>${S.game && S.game.phase !== 'over' && me()?.alive ? 'ถ้าออกตอนนี้ คุณจะตกรอบทันที' : 'กลับเข้ามาใหม่ได้ด้วยเลขห้องเดิม'}</p>
     <div class="row">${btn('quit', 'ออกจากห้อง', { cls: 'main' })}${btn('close', 'อยู่ต่อ')}</div>`),
@@ -1200,6 +1234,8 @@ goHome();
 if (seat && (!linkCode || linkCode === seat.code)) {
   connect(OnlineNet, { type: 'join', ...profile, code: seat.code, token: seat.token, resume: true });
 }
+// มาจากลิงก์ห้อง: ให้เข้าห้องก่อน แล้วค่อยบอกในห้องรอ
+else if (!linkCode) announce();
 if (!SOLO) watchUpdates(freshen);
 if (read('sessionStorage', 'updated')) {
   write('sessionStorage', 'updated', null);

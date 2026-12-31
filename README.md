@@ -84,6 +84,7 @@ npm test
 | ความฉลาดของบอท | `public/shared/bots.js` |
 | ภาพการ์ดและแมว | `public/js/art.js` |
 | ตัวเลือกแต่งแมว | `public/shared/looks.js` คู่กับภาพใน `public/js/art.js` |
+| ประกาศ "มีอะไรใหม่" | `public/js/news.js` |
 | ข้อความด่วน | `EMOTES` ใน `public/shared/cards.js` |
 | เสียงพูดและเสียงเอฟเฟกต์ | `public/js/sound.js`, `public/sounds` |
 | การจัดที่นั่งเป็นวง | `public/js/ring.js` |
