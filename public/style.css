@@ -136,7 +136,7 @@ input::placeholder { color: #767a8c; }
 .cat.turn .ring { background: var(--soap); box-shadow: 0 0 0 3px var(--ink); }
 .cat.turn b { background: var(--ink); color: #fff; margin-top: 4px; }
 .cat.hit .ring { background: var(--red); box-shadow: 0 0 0 3px var(--ink); }
-.cat.out .face { opacity: .5; filter: saturate(.35); }
+.cat.out .face { opacity: .62; filter: saturate(.3); }
 .cat.out b { background: none; opacity: .7; text-decoration: line-through; }
 .cat.away .face, .cat.dim .face { opacity: .4; }
 .cat.aim .ring { background: #fff; box-shadow: 0 0 0 3px var(--red); animation: beckon .9s ease-in-out infinite alternate; }
