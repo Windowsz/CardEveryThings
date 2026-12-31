@@ -96,9 +96,7 @@ function toast(text) {
 
 // ---------- มีอะไรใหม่ ----------
 
-// คนที่เพิ่งมาเล่นครั้งแรกไม่ต้องเห็นประกาศ ทุกอย่างใหม่สำหรับเขาอยู่แล้ว
-if (!profile.name && read('localStorage', 'news') === null) write('localStorage', 'news', NEWS[0].id);
-let newsCount = unseen(read('localStorage', 'news'));
+let newsCount = unseen(read('localStorage', 'newsread'));
 
 function newsHtml(fresh) {
   const n = Math.max(1, fresh);
@@ -109,17 +107,25 @@ function newsHtml(fresh) {
 }
 
 function openNews() {
-  const fresh = newsCount;
-  newsCount = 0;
-  write('localStorage', 'news', NEWS[0].id);
-  openSheet(newsHtml(fresh), { screen: true });
-  $('#newsdot')?.remove();
-  render();
+  const at = screen;
+  openSheet(newsHtml(newsCount), {
+    screen: true,
+    news: true,
+    onClose() {
+      if (screen !== at || playing()) return; // เกมเริ่มเลยปิดให้เอง ยังไม่ได้อ่าน ไว้เด้งใหม่รอบหน้า
+      newsCount = 0;
+      write('localStorage', 'newsread', NEWS[0].id);
+      $('#newsdot')?.remove();
+      if (S) render();
+    },
+  });
 }
 
-/** เด้งให้เองครั้งเดียว เฉพาะตอนที่ไม่ได้เล่นอยู่ */
+const playing = () => screen === 'game' && S.game.phase !== 'over' && Boolean(me());
+
+/** เด้งให้เองตอนเข้าเกม จนกว่าจะกดปิดเอง 1 ครั้ง แต่ไม่กวนคนที่กำลังเล่นหรือเพิ่งจบเกม */
 function announce() {
-  if (newsCount && !sheet && !busy && (screen === 'home' || screen === 'lobby')) openNews();
+  if (newsCount && !sheet && !busy && !(screen === 'game' && me())) openNews();
 }
 
 // ---------- หน้าแรก ----------
@@ -182,18 +188,20 @@ function joinRoom(code) {
 }
 
 function goHome(message) {
+  const back = net; // มาจากห้อง ไม่ใช่เพิ่งเปิดเว็บ
   net?.close();
   clearTimeout(arranging);
   net = S = null;
   busy = false;
-  closeSheet(true);
   write('sessionStorage', 'seat', null);
   $('#app').classList.remove('busy');
   document.body.classList.remove('offline');
   document.title = 'แมวไม่อาบน้ำ';
   setWater(0.24);
   show('home');
+  closeSheet(true);
   if (message) toast(message);
+  if (back) announce(); // เปิดแท็บเก่าที่ห้องปิดไปแล้วก็มาทางนี้
 }
 
 function setStatus(status) {
@@ -309,7 +317,7 @@ function update(next) {
   document.title = mine ? 'ตาคุณแล้ว! | แมวไม่อาบน้ำ' : 'แมวไม่อาบน้ำ';
   if (mine && !was) nudge();
   freshen();
-  if (screen === 'lobby') announce();
+  announce();
 }
 
 /** ถึงตาเรา: เสียง สั่น และเขย่าจอ (iPhone ไม่ยอมให้เว็บสั่งสั่น จึงต้องมีเขย่าจอด้วย) */
@@ -628,6 +636,7 @@ const waitersHtml = () => waiters().map((m) => `<li>${catFace(m.avatar)}<b>${esc
 function render() {
   if (!S) return;
   if (sheet?.reset && S.game?.phase === 'over') closeSheet(); // จบเองแล้ว มีปุ่มเล่นอีกรอบบนแผง
+  if (sheet?.news && playing()) closeSheet();
   if (sheet?.queue && (screen !== 'game' || !waiters().length)) closeSheet(); // เกมใหม่เริ่มแล้ว ไม่มีใครรอ
   if (screen === 'lobby') return patch($('#lobby'), lobbyHtml());
   if (screen !== 'game') return;
@@ -798,14 +807,14 @@ function panelHtml() {
   if (mine) {
     const kinds = playable(g.hand).length;
     const title = g.sub ? 'คุณแห้งแล้ว กลับมาเล่นต่อเลย!' : g.turnsLeft > 1 ? `โดน ×${g.turnsLeft} ต้องเล่น ${g.turnsLeft} รอบ` : g.passed ? 'ยังเป็นตาคุณ เหลืออีก 1 รอบ' : 'ตาคุณแล้ว';
-    const notes = [S.roster[g.sub] ? `${subject(g.sub)}เป่าขนให้ ตานี้คุณเล่นแทน` : '', S.roster[g.passed] ? `เพราะ${sp(g.passed)}ส่งตามาให้` : '', spyNote(g.spy)].filter(Boolean);
+    const notes = [S.roster[g.sub] ? `${subject(g.sub)}เป่าขนให้ ถึงตาคุณเลย` : '', S.roster[g.passed] ? `เพราะ${sp(g.passed)}ส่งตามาให้` : '', spyNote(g.spy)].filter(Boolean);
     return box(title, esc(notes.join(' ').trim()) || 'แตะการ์ดเพื่อเล่นกี่ใบก็ได้ แล้วจั่วเพื่อจบเทิร์น',
       btn('draw', 'จั่วการ์ด', { cls: 'main' }) + (kinds >= 5 && g.discard.length ? btn('five', 'ใช้ชุด 5 แบบ') : ''));
   }
   // นับจากคนต่อไปวนตามทิศจนถึงเรา
   const alive = g.players.filter((p) => p.alive).map((p) => p.id);
   const gap = ((alive.indexOf(S.you) - alive.indexOf(g.next)) * (g.dir ?? 1) + alive.length) % alive.length + 1;
-  return box(`ตาของ ${name(g.turn)}${g.turnsLeft > 1 ? ` เหลือ ${g.turnsLeft} เทิร์น` : ''}`, `${g.sub ? `เล่นแทนตา${esc(sp(g.sub))} ` : ''}${gap === 1 ? 'คนต่อไปคือคุณ' : `อีก ${gap} คนจะถึงตาคุณ`}`);
+  return box(`ตาของ ${name(g.turn)}${g.turnsLeft > 1 ? ` เหลือ ${g.turnsLeft} เทิร์น` : ''}`, `${g.sub ? `${esc(subject(g.sub))}เป่าขนให้กลับมา ` : ''}${gap === 1 ? 'คนต่อไปคือคุณ' : `อีก ${gap} คนจะถึงตาคุณ`}`);
 }
 
 /** สิ่งที่ส่องไว้ไม่ตรงกับกองแล้ว บอกเหตุผล จะได้ไม่คิดว่าตาแมวหลอก */
