@@ -1,6 +1,6 @@
 // ห้องเกม: ข้อมูลธรรมดา + ฟังก์ชันที่แก้ข้อมูลนั้น ไม่มีตัวจับเวลาหรือเครือข่ายในไฟล์นี้
 // ทุกฟังก์ชันรับ now เข้ามา เพื่อให้เครื่องไหนก็เดินเกมต่อจากเครื่องอื่นได้
-import { EMOTES, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS } from './cards.js';
+import { EMOTES, EXTRAS, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS } from './cards.js';
 import { Game, RuleError, secureRandom } from './engine.js';
 import { cleanLook, parseLook } from './looks.js';
 import { BOT_NAMES, decide, prankTarget, wantsNope } from './bots.js';
@@ -29,7 +29,7 @@ export function createRoom(code) {
     code,
     v: 0,
     hostId: null,
-    settings: { length: 'normal', turnSecs: 30 },
+    settings: { length: 'normal', turnSecs: 30, ...Object.fromEntries(EXTRAS.map((t) => [t, false])) },
     members: [],
     roster: {}, // ชื่อกับหน้าแมวของคนที่เล่นรอบนี้ (เผื่อเขาออกไปกลางเกม)
     game: null,
@@ -216,7 +216,8 @@ export function command(room, id, msg, now) {
       if (!msg.force) betweenGames();
       const ready = room.members.filter((m) => m.online);
       if (ready.length < MIN_PLAYERS) throw new RuleError('ต้องมีอย่างน้อย 2 คน ชวนเพื่อนหรือเพิ่มบอทก่อนนะ');
-      const game = new Game(ready.map((m) => m.id), { length: room.settings.length });
+      const extras = EXTRAS.filter((t) => room.settings[t]);
+      const game = new Game(ready.map((m) => m.id), { length: room.settings.length, extras });
       if (room.game) game.stamp = room.game.stamp + 1; // การกดที่ค้างมาจากเกมเก่าต้องไม่มีผลกับเกมใหม่
       room.game = game;
       room.roster = Object.fromEntries(
@@ -236,6 +237,7 @@ export function command(room, id, msg, now) {
       betweenGames();
       if (Object.hasOwn(LENGTHS, msg.length)) room.settings.length = msg.length;
       if (TURN_SECS.includes(msg.turnSecs)) room.settings.turnSecs = msg.turnSecs;
+      for (const t of EXTRAS) if (typeof msg[t] === 'boolean') room.settings[t] = msg[t];
       break;
     case 'bot': {
       hostOnly();
@@ -270,6 +272,7 @@ function act(room, id, msg) {
     case 'draw':
       return game.draw(id);
     case 'play':
+      if (msg.card === 'dryer' && !msg.set && (msg.n ?? 1) === 1 && !memberOf(room, msg.target)?.online) throw new RuleError('เพื่อนคนนี้ไม่ได้อยู่หน้าจอ');
       return game.play(id, msg);
     case 'nope':
       return game.nope(id);
@@ -317,7 +320,8 @@ function runBot(room, { id, nope, prank }) {
   if (nope) return game.nope(id);
   if (prank) return game.prank(id, prankTarget(game.view(id), secureRandom));
   if (game.actor() !== id) return;
-  const mv = decide(game.view(id), id, bots.memo[id], bots.played[id] ?? 0, secureRandom);
+  const wet = game.out.filter((p) => memberOf(room, p)?.online); // คนที่เป่าขนให้กลับมาได้
+  const mv = decide({ ...game.view(id), wet }, id, bots.memo[id], bots.played[id] ?? 0, secureRandom);
   bots.played[id] = mv.a === 'play' ? (bots.played[id] ?? 0) + 1 : 0;
   act(room, id, { ...mv, stamp: game.stamp });
 }

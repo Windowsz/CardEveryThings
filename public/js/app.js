@@ -1,4 +1,4 @@
-import { CARDS, EMOTES, HAND_TYPES, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS } from '../shared/cards.js';
+import { CARDS, EMOTES, EXTRAS, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS, typesWith } from '../shared/cards.js';
 import { cleanLook, parseLook, PART_KEYS, PARTS, randomLook } from '../shared/looks.js';
 import { CARD_COLOR, cardArt, catFace, hero, LOOK_ART, sprite } from './art.js';
 import { LocalNet, OnlineNet } from './net.js';
@@ -58,6 +58,8 @@ const nameOf = (id) => (id === S.you ? 'คุณ' : who(id).name);
 // ใช้เป็นประธานของประโยค: "คุณจั่ว" เขียนติดกัน แต่ "มิ้น จั่ว" ต้องเว้นวรรค
 const subject = (id) => (id === S.you ? 'คุณ' : `${nameOf(id)} `);
 const cardName = (t) => CARDS[t].name;
+// ในประโยคเรียกว่า "ขัน" ส่วนชื่อบนหน้าการ์ดคือ "อาบน้ำ!"
+const itemName = (t) => (t === 'bath' ? 'ขัน' : cardName(t));
 /** ตอนนี้เกมรอใครกดอยู่ */
 const waitingFor = (g) => (g?.phase === 'favor' ? g.favor.target : g?.phase === 'over' ? null : g?.turn);
 const isHost = () => S.host === S.you;
@@ -322,6 +324,7 @@ function playText({ kind, cards, to, want }) {
   if (kind === 'sneak') return `ย่องเบาไปหา${sp(to)}`;
   if (kind === 'trade') return `ขอสลับมือกับ${sp(to)}`;
   if (kind === 'point') return `ชี้เป้าไปที่${sp(to)}`;
+  if (kind === 'dryer') return `เป่าขน${sp(to)}ให้กลับมาเล่น`;
   return `เล่น${cardName(kind)}`;
 }
 // เว้นวรรคให้ชื่อคน แต่คำว่า "คุณ" เขียนติดกันได้
@@ -387,7 +390,7 @@ function react(ev) {
       else if (ev.to === S.you) toast(`${by}สลับการ์ดทั้งมือกับคุณแล้ว`);
       break;
     case 'prank':
-      say(ev.to ? `${by}สะบัดน้ำใส่${sp(ev.to)}ทำ${cardName(ev.card)}หล่น` : `${by}สะบัดน้ำใส่กองจั่ว การ์ดสับใหม่หมด`);
+      say(ev.to ? `${by}สะบัดน้ำใส่${sp(ev.to)}ทำ${itemName(ev.card)}หล่น` : `${by}สะบัดน้ำใส่กองจั่ว การ์ดสับใหม่หมด`);
       prankFx(ev);
       break;
     case 'missed':
@@ -420,8 +423,23 @@ function react(ev) {
       say(`${by}เก็บ${cardName(ev.card)}จากกองทิ้ง`);
       break;
     case 'bath':
-      say(`${by}${ev.bottom ? 'ล้วงใต้กอง' : 'จั่ว'}เจอขัน${ev.saved ? ' แต่หนีทัน!' : '!'}`);
+      say(`${by}${ev.from ? `ได้ขันที่${sp(ev.from)}ซุกไว้` : `${ev.bottom ? 'ล้วงใต้กอง' : 'จั่ว'}เจอขัน`}${ev.kept ? ' แต่ซุกไว้ทัน!' : ev.saved ? ' แต่หนีทัน!' : '!'}`);
       splash(ev);
+      break;
+    case 'stashed':
+      say(`${by}ซุกขันไว้ในมือ ใครหยิบไปคนนั้นโดน`);
+      break;
+    case 'fell':
+      say(`ขันที่${sp(ev.by)}ซุกไว้ หล่นกลับเข้ากอง`);
+      if (mine) toast('ขันที่คุณซุกไว้ หล่นกลับเข้ากองแล้ว');
+      break;
+    case 'revive':
+      say(`${by}เป่าขน${sp(ev.to)}จนแห้ง กลับมาเล่นแล้ว`);
+      reviveFx(ev);
+      break;
+    case 'fizzle':
+      say(`${sp(ev.to)}ออกไปแล้ว ไดร์เป่าขนกลับเข้ามือ${sp(ev.by)}`);
+      if (mine) toast(`${nameOf(ev.to)} ออกไปแล้ว ได้ไดร์เป่าขนคืน`);
       break;
     case 'hidden':
       say(`${by}แอบซ่อนขันไว้ในกองแล้ว`);
@@ -515,11 +533,16 @@ function saveLook() {
 
 // ---------- ห้องรอ ----------
 
+const EXTRA_HINT = {
+  stash: 'เจอขันแล้วเก็บไว้ในมือได้ ใครมาหยิบไปโดนแทน',
+  dryer: 'เป่าเพื่อนที่เปียกให้กลับมาเล่น แต่ขันเพิ่ม 1 ใบ',
+};
+
 function lobbyHtml() {
   const host = isHost();
   const { settings, members } = S;
   const seg = (key, value, label) =>
-    `<button type="button" class="seg" data-do="set" data-arg="${key}:${value}" data-k="${key}${value}" aria-pressed="${settings[key] === value}" ${host ? '' : 'disabled'}>${label}</button>`;
+    `<button type="button" class="seg" data-do="set" data-arg="${key}:${value}" data-k="${key}${value}" aria-pressed="${(settings[key] ?? false) === value}" ${host ? '' : 'disabled'}>${label}</button>`;
   const online = members.filter((m) => m.online).length;
   return `<header class="bar"><span class="code">${isLocal() ? 'ห้องฝึก' : `ห้อง ${S.code}`}</span><span class="tools">${chatTool()}${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
     ${isLocal() ? '' : `<section class="invite"><p>บอกเลขนี้ให้เพื่อน หรือส่งลิงก์ไปเลย</p><strong>${S.code}</strong>
@@ -531,7 +554,9 @@ function lobbyHtml() {
         ${host && m.id !== S.you ? `<button type="button" class="kick" data-do="kick" data-arg="${m.id}" data-k="kick${m.id}" aria-label="เอา ${esc(m.name)} ออก">×</button>` : ''}</li>`).join('')}
         ${host && members.length < MAX_PLAYERS ? `<li class="add"><button type="button" data-do="bot" data-k="bot"><i>+</i>เพิ่มบอท</button></li>` : ''}</ul></section>
     <section class="settings"><div><h3>ความยาวเกม</h3><div class="segs">${Object.entries(LENGTHS).map(([k, v]) => seg('length', k, v)).join('')}</div></div>
-      <div><h3>เวลาต่อเทิร์น</h3><div class="segs">${TURN_SECS.map((s) => seg('turnSecs', s, `${s} วิ`)).join('')}</div></div></section>
+      <div><h3>เวลาต่อเทิร์น</h3><div class="segs">${TURN_SECS.map((s) => seg('turnSecs', s, `${s} วิ`)).join('')}</div></div>
+      <div class="extras"><h3>การ์ดเสริม</h3>${EXTRAS.map((t) => `<div class="extra"><i style="--c:${CARD_COLOR[t]}">${cardArt(t)}</i><p><b>${cardName(t)}</b>${EXTRA_HINT[t]}</p>
+        <div class="segs" role="group" aria-label="${cardName(t)}">${seg(t, false, 'ปิด')}${seg(t, true, 'เปิด')}</div></div>`).join('')}</div></section>
     <footer>${host
       ? btn('start', 'เริ่มเกม', { cls: 'main', off: online < MIN_PLAYERS }) + (online < MIN_PLAYERS ? '<p>ต้องมีอย่างน้อย 2 คน ชวนเพื่อนหรือเพิ่มบอท</p>' : '')
       : `<p class="wait">รอ ${esc(who(S.host).name)} กดเริ่มเกม</p>`}</footer>`;
@@ -611,7 +636,8 @@ function catsHtml() {
   for (const [k, v] of Object.entries({ size, w, h, cw: center.w, ch: center.h })) table.style.setProperty(`--${k}`, `${v}px`);
   const start = Math.max(0, g.players.findIndex((p) => p.id === S.you));
   const round = [...g.players.slice(start), ...g.players.slice(0, start)];
-  const now = g.phase === 'over' ? null : spots[round.findIndex((p) => p.id === g.turn)];
+  // คนที่เพิ่งโดนเป่าขนเล่นแทนตาเพื่อน คนต่อไปไม่ใช่คนข้างๆ ลูกศรจะชี้ผิด
+  const now = g.phase === 'over' || g.sub ? null : spots[round.findIndex((p) => p.id === g.turn)];
   const at = (x, y) => `left:calc(50% + ${x.toFixed(1)}px);top:calc(50% + ${y.toFixed(1)}px)`;
   let arrow = '';
   if (now) {
@@ -637,8 +663,8 @@ function catsHtml() {
     const canAim = ui.aim && canTarget(p, ui.aim);
     const cls = ['cat', turn && 'turn', !p.alive && 'out', p.id === S.you && 'me', ui.aim && !canAim && 'dim', canAim && 'aim',
       g.pending?.target === p.id && 'hit', (g.favor ?? g.sneak)?.target === p.id && 'hit', p.alive && !seat?.online && 'away'].filter(Boolean).join(' ');
-    const inner = `<span class="ring">${catFace(avatar, !p.alive)}</span><b>${esc(name)}</b>${
-      p.alive ? `<span class="n" aria-label="${p.count} ใบ">${p.count}</span>` : ''}${more ? `<span class="x" aria-label="เหลือ ${g.turnsLeft} เทิร์น">×${g.turnsLeft}</span>` : ''}`;
+    const inner = `<span class="ring">${p.stash ? '<svg class="loot" aria-hidden="true"><use href="#dipper"/></svg>' : ''}${catFace(avatar, !p.alive)}</span><b>${esc(name)}</b>${
+      p.alive ? `<span class="n" aria-label="${p.count} ใบ${p.stash ? ' ซุกขันอยู่' : ''}">${p.count}</span>` : ''}${more ? `<span class="x" aria-label="เหลือ ${g.turnsLeft} เทิร์น">×${g.turnsLeft}</span>` : ''}`;
     return `<li data-id="${p.id}" class="${spots[i].badge < 0 ? 'west' : ''}" style="${at(spots[i].x, spots[i].y)}">${canAim
       ? `<button type="button" class="${cls}" data-do="aim" data-arg="${p.id}" data-k="aim${p.id}">${inner}</button>`
       : `<div class="${cls}">${inner}</div>`}</li>`;
@@ -687,13 +713,13 @@ function panelHtml() {
       can ? btn('nope', label, { cls: 'main' }) : '');
   }
 
-  if (g.phase === 'splash') return box(`${sub(g.splash.by)}จั่วเจอขัน!`);
+  if (g.phase === 'splash') return box(`${sub(g.splash.by)}${g.splash.from ? 'เจอขันที่ซุกไว้!' : 'จั่วเจอขัน!'}`);
 
   if (g.phase === 'favor') {
     const { by, target } = g.favor;
     if (target !== S.you) return box(`รอ ${name(target)} เลือกการ์ดให้${esc(sp(by))}`);
     return ui.sel
-      ? box(`${sub(by)}อ้อนขอการ์ดคุณ`, `ให้${cardName(ui.sel)}ไหม`, btn('give', `ให้${cardName(ui.sel)}`, { cls: 'main' }))
+      ? box(`${sub(by)}อ้อนขอการ์ดคุณ`, ui.sel === 'bath' ? `ให้ขันไปเลยไหม ${name(by)} โดนแทนแน่` : `ให้${cardName(ui.sel)}ไหม`, btn('give', `ให้${itemName(ui.sel)}`, { cls: 'main' }))
       : box(`${sub(by)}อ้อนขอการ์ดคุณ`, 'แตะเลือกการ์ดที่จะให้ 1 ใบ');
   }
 
@@ -720,15 +746,16 @@ function panelHtml() {
   if (!my) return box(`ตาของ ${name(g.turn)}`, 'เกมเริ่มไปแล้ว รอบหน้าคุณได้เล่นแน่นอน');
   if (!my.alive) return box(`ตาของ ${name(g.turn)}`, g.prank === 'ready' ? 'คุณเปียกแล้ว แต่ยังแกล้งเพื่อนได้' : 'คุณเปียกแล้ว ดูเพื่อนเล่นต่อ หรือส่งเสียงแซวได้');
 
-  if (ui.aim) return box(`แตะเลือกเพื่อนที่จะ${ui.aim.n > 1 ? 'เอาการ์ด' : { beg: 'อ้อน', sneak: 'ย่องไปหา', point: 'ให้เล่นแทน', trade: 'สลับมือด้วย' }[ui.aim.card]}`, '', btn('cancel', 'ยกเลิก'));
+  if (ui.aim) return box(`แตะเลือกเพื่อนที่จะ${ui.aim.n > 1 ? 'เอาการ์ด' : { beg: 'อ้อน', sneak: 'ย่องไปหา', point: 'ให้เล่นแทน', trade: 'สลับมือด้วย', dryer: 'เป่าขนให้' }[ui.aim.card]}`, '', btn('cancel', 'ยกเลิก'));
 
   if (ui.sel) {
     const t = ui.sel;
     const n = countOf(t);
     const c = CARDS[t];
     const acts = [];
+    if (t === 'bath') return `${closeX('cancel')}${box('ขันที่ซุกไว้', 'ใครมาหยิบ ขอ หรือสลับมือเอาไป คนนั้นโดนแทน ถ้าในกองไม่เหลือขัน ใบนี้จะหล่นกลับเข้ากอง')}`;
     if (mine) {
-      if (!c.cat && t !== 'ignore' && t !== 'escape') acts.push(btn('play', `เล่น${c.name}`, { arg: 1, cls: 'main' }));
+      if (!c.cat && !['ignore', 'escape', 'stash'].includes(t)) acts.push(btn('play', `เล่น${c.name}`, { arg: 1, cls: 'main' }));
       if (n >= 2) acts.push(btn('play', 'ใช้ 2 ใบ สุ่มหยิบ', { arg: 2, cls: c.cat ? 'main' : '' }));
       if (n >= 3) acts.push(btn('play', 'ใช้ 3 ใบ เจาะจงขอ', { arg: 3 }));
     }
@@ -736,28 +763,32 @@ function panelHtml() {
   }
 
   if (mine) {
-    const kinds = new Set(g.hand).size;
-    const title = g.turnsLeft > 1 ? `โดน ×${g.turnsLeft} ต้องเล่น ${g.turnsLeft} รอบ` : g.passed ? 'ยังเป็นตาคุณ เหลืออีก 1 รอบ' : 'ตาคุณแล้ว';
-    const notes = [S.roster[g.passed] ? `เพราะ${sp(g.passed)}ส่งตามาให้` : '', spyNote(g.spy)].filter(Boolean);
+    const kinds = playable(g.hand).length;
+    const title = g.sub ? 'คุณแห้งแล้ว กลับมาเล่นต่อเลย!' : g.turnsLeft > 1 ? `โดน ×${g.turnsLeft} ต้องเล่น ${g.turnsLeft} รอบ` : g.passed ? 'ยังเป็นตาคุณ เหลืออีก 1 รอบ' : 'ตาคุณแล้ว';
+    const notes = [S.roster[g.sub] ? `${subject(g.sub)}เป่าขนให้ ตานี้คุณเล่นแทน` : '', S.roster[g.passed] ? `เพราะ${sp(g.passed)}ส่งตามาให้` : '', spyNote(g.spy)].filter(Boolean);
     return box(title, esc(notes.join(' ').trim()) || 'แตะการ์ดเพื่อเล่นกี่ใบก็ได้ แล้วจั่วเพื่อจบเทิร์น',
       btn('draw', 'จั่วการ์ด', { cls: 'main' }) + (kinds >= 5 && g.discard.length ? btn('five', 'ใช้ชุด 5 แบบ') : ''));
   }
+  // นับจากคนต่อไปวนตามทิศจนถึงเรา
   const alive = g.players.filter((p) => p.alive).map((p) => p.id);
-  const gap = ((alive.indexOf(S.you) - alive.indexOf(g.turn)) * (g.dir ?? 1) + alive.length) % alive.length;
-  return box(`ตาของ ${name(g.turn)}${g.turnsLeft > 1 ? ` เหลือ ${g.turnsLeft} เทิร์น` : ''}`, gap === 1 ? 'คนต่อไปคือคุณ' : `อีก ${gap} คนจะถึงตาคุณ`);
+  const gap = ((alive.indexOf(S.you) - alive.indexOf(g.next)) * (g.dir ?? 1) + alive.length) % alive.length + 1;
+  return box(`ตาของ ${name(g.turn)}${g.turnsLeft > 1 ? ` เหลือ ${g.turnsLeft} เทิร์น` : ''}`, `${g.sub ? `เล่นแทนตา${esc(sp(g.sub))} ` : ''}${gap === 1 ? 'คนต่อไปคือคุณ' : `อีก ${gap} คนจะถึงตาคุณ`}`);
 }
 
 /** สิ่งที่ส่องไว้ไม่ตรงกับกองแล้ว บอกเหตุผล จะได้ไม่คิดว่าตาแมวหลอก */
 function spyNote(spy) {
   if (!spy) return '';
   if (spy.why) {
-    const what = { hidden: 'ซ่อนขันกลับเข้ากอง', scratch: 'ตะกุยกอง', prank: 'สะบัดน้ำใส่กอง', arrange: 'เรียงกองใหม่', left: 'ออกจากเกม' }[spy.why.t];
+    const what = { hidden: 'ซ่อนขันกลับเข้ากอง', scratch: 'ตะกุยกอง', prank: 'สะบัดน้ำใส่กอง', arrange: 'เรียงกองใหม่', left: 'ออกจากเกม', dryer: 'เป่าขนเพื่อน ขันเพิ่มเข้ากอง', fell: 'ทำขันที่ซุกไว้หล่นเข้ากอง' }[spy.why.t];
     return `ที่ส่องไว้ไม่ตรงแล้ว ${subject(spy.why.by)}${what}`;
   }
   return spy.gone >= spy.cards.length ? 'ใบที่ส่องไว้ถูกจั่วไปหมดแล้ว' : '';
 }
 
 const hideLabel = () => (ui.hidePos === 0 ? (S.game.turnsLeft > 1 ? 'บนสุด แต่คุณต้องจั่วอีก ระวังเจอเอง' : 'บนสุด คนต่อไปเจอแน่') : ui.hidePos >= S.game.deck ? 'ล่างสุดของกอง' : `ใบที่ ${ui.hidePos + 1} จากบน`);
+
+/** การ์ดแบบต่างๆ ในมือที่เล่นได้ ไม่นับขันที่ซุกไว้ */
+const playable = (hand) => [...new Set(hand)].filter((t) => t !== 'bath');
 
 function handHtml() {
   const { hand } = S.game;
@@ -766,7 +797,7 @@ function handHtml() {
   return `<div class="cards">${[...new Set(hand)].map((t) =>
     card(t, {
       count: countOf(t), tag: 'button', cls: ui.sel === t ? 'on' : '',
-      attrs: `type="button" data-do="sel" data-arg="${t}" data-k="sel${t}" aria-pressed="${ui.sel === t}" aria-label="${cardName(t)} ${countOf(t)} ใบ"`,
+      attrs: `type="button" data-do="sel" data-arg="${t}" data-k="sel${t}" aria-pressed="${ui.sel === t}" aria-label="${t === 'bath' ? 'ขันที่ซุกไว้' : cardName(t)} ${countOf(t)} ใบ"`,
     })).join('')}</div>`;
 }
 
@@ -828,10 +859,10 @@ const orderHtml = () => ui.order.map((from, i) => `${i ? `<button type="button" 
   `<div class="slot"><b>${i ? `ใบที่ ${i + 1}` : 'บนสุด'}</b>${card(S.game.top[from])}</div>`}`).join('');
 
 const wantHtml = () => `<h2>อยากได้การ์ดอะไร</h2><p>ถ้าเพื่อนมี เขาต้องให้ ถ้าไม่มีก็อด</p>
-  <div class="grid">${HAND_TYPES.map((t) => card(t, { tag: 'button', attrs: `type="button" data-do="want" data-arg="${t}"` })).join('')}</div>${btn('close', 'ยกเลิก')}`;
+  <div class="grid">${typesWith(S.game.extras ?? []).map((t) => card(t, { tag: 'button', attrs: `type="button" data-do="want" data-arg="${t}"` })).join('')}</div>${btn('close', 'ยกเลิก')}`;
 
 function fiveHtml() {
-  const kinds = [...new Set(S.game.hand)];
+  const kinds = playable(S.game.hand);
   const { set } = ui.five;
   if (set.length < 5 || !ui.five.ok) {
     return `<h2>เลือกการ์ด 5 แบบที่จะทิ้ง</h2><p>แลกกับการ์ดใบไหนก็ได้จากกองทิ้ง เลือกแล้ว ${set.length} จาก 5</p>
@@ -841,10 +872,19 @@ function fiveHtml() {
   return `<h2>เก็บใบไหนจากกองทิ้ง</h2><div class="grid">${[...new Set(S.game.discard)].map((t) => card(t, { tag: 'button', attrs: `type="button" data-do="fivewant" data-arg="${t}"` })).join('')}</div>${btn('close', 'ยกเลิก')}`;
 }
 
+const glossary = (types) => `<dl>${types.map((t) => `<div>${card(t)}<dt>${cardName(t)}</dt><dd>${CARDS[t].desc}</dd></div>`).join('')}</dl>`;
+/** การ์ดเสริม: ระหว่างเกมบอกเฉพาะใบที่เปิดใช้อยู่ */
+function extraHelp() {
+  const on = S?.game ? S.game.extras ?? [] : EXTRAS;
+  if (!on.length) return '';
+  return `<h3>การ์ดเสริม</h3><p>${S?.game ? 'เกมนี้เปิดใช้อยู่' : 'ปิดไว้ก่อน หัวห้องเปิดได้ทีละใบในห้องรอ'}</p>${glossary(on)}`;
+}
+
 const helpHtml = () => `<h2>วิธีเล่น</h2>
   <ol><li>ถึงตาคุณ จะเล่นการ์ดกี่ใบก็ได้ หรือไม่เล่นเลยก็ได้</li><li>จบเทิร์นด้วยการจั่ว 1 ใบ</li><li>จั่วเจอขันแล้วไม่มีการ์ดหนีทัน โดนอาบน้ำ ตกรอบ</li><li>คนสุดท้ายที่ตัวแห้งชนะ</li></ol>
   <p>น้ำข้างหลังยิ่งสูง แปลว่าใบต่อไปยิ่งมีโอกาสเป็นขัน</p>
-  <dl>${['bath', 'escape', 'ignore', 'pass', 'point', 'sleep', 'reverse', 'peek', 'arrange', 'bottom', 'scratch', 'beg', 'sneak', 'trade'].map((t) => `<div>${card(t)}<dt>${cardName(t)}</dt><dd>${CARDS[t].desc}</dd></div>`).join('')}</dl>
+  ${glossary(['bath', 'escape', 'ignore', 'pass', 'point', 'sleep', 'reverse', 'peek', 'arrange', 'bottom', 'scratch', 'beg', 'sneak', 'trade'])}
+  ${extraHelp()}
   <h3>ใช้การ์ดเหมือนกันหลายใบ</h3>
   <ul><li><b>2 ใบเหมือนกัน</b> สุ่มหยิบการ์ดจากมือเพื่อน 1 ใบ</li><li><b>3 ใบเหมือนกัน</b> ขอการ์ดที่ระบุชื่อ ถ้าเพื่อนมีต้องให้</li><li><b>5 ใบไม่ซ้ำแบบ</b> เก็บการ์ดใบไหนก็ได้จากกองทิ้ง</li></ul>
   <h3>เปียกแล้วยังแกล้งได้</h3>
@@ -873,13 +913,21 @@ function flash(type, caption) {
 
 function prankFx({ by, to, card: lost }) {
   const { avatar } = who(by);
-  const text = to ? `${subject(by)}ทำ${cardName(lost)}ของ${sp(to)}หล่น` : `${subject(by)}สะบัดน้ำใส่กองจั่ว`;
-  // ให้คนที่เพิ่งได้การ์ดเห็นการ์ดตัวเองก่อน
+  const text = to ? `${subject(by)}ทำ${itemName(lost)}ของ${sp(to)}หล่น` : `${subject(by)}สะบัดน้ำใส่กองจั่ว`;
+  // ให้คนที่เพิ่งได้การ์ดเห็นการ์ดตัวเองก่อน และไม่ทับตอนเพื่อนเพิ่งกลับมา
   setTimeout(() => {
     if (screen !== 'game') return;
     fx(`<div class="prank">${catFace(avatar, true)}<p>${esc(text)}</p></div>`, 2000);
     sfx.play('shake');
-  }, $('#fx .flash') ? 1400 : 0);
+  }, $('#fx .revive') ? 2600 : $('#fx .flash') ? 1400 : 0);
+}
+
+/** เพื่อนที่เปียกกลับมาแห้ง */
+function reviveFx({ by, to }) {
+  const { avatar } = who(to);
+  fx(`<div class="revive"><div class="blow">${catFace(avatar, true, 'face damp')}${catFace(avatar, false, 'face fluffy')}<svg class="blower" aria-hidden="true"><use href="#blower"/></svg></div>
+    <p>${esc(`${subject(by)}เป่าขนให้${sp(to)}`)}</p><h2>${esc(subject(to))}กลับมาแล้ว!</h2></div>`, 2700);
+  sfx.play('safe');
 }
 
 function bubble(id, text, cls = '') {
@@ -892,13 +940,13 @@ function bubble(id, text, cls = '') {
   node.style.top = `${Math.min(spot.top + spot.height * 0.42, innerHeight - node.offsetHeight - 12)}px`;
 }
 
-function splash({ by, saved }) {
+function splash({ by, saved, kept, from }) {
   const { avatar } = who(by);
   const name = esc(subject(by));
-  fx(`<div class="splash ${saved ? 'saved' : 'wet'}"><div class="flood"></div>
-    <h2 class="first">${name}จั่วเจอขัน!</h2>
+  fx(`<div class="splash ${saved ? 'saved' : 'wet'} ${kept ? 'kept' : ''}"><div class="flood"></div>
+    <h2 class="first">${name}${from ? 'เจอขันที่ซุกไว้' : 'จั่วเจอขัน'}!</h2>
     <div class="victim"><svg class="pour" aria-hidden="true"><use href="#dipper"/></svg>${catFace(avatar, false, 'face dry')}${catFace(avatar, !saved, 'face after')}</div>
-    <h2 class="then">${saved ? `${name}หนีทัน!` : `${name}โดนอาบน้ำ!`}</h2></div>`, 3100);
+    <h2 class="then">${name}${kept ? 'ซุกขันไว้ทัน!' : saved ? 'หนีทัน!' : 'โดนอาบน้ำ!'}</h2></div>`, 3100);
   sfx.play(saved ? 'safe' : 'splash');
   if (by === S.you) navigator.vibrate?.(saved ? [80, 60, 80] : [300]);
 }
@@ -906,11 +954,14 @@ function splash({ by, saved }) {
 // ---------- ปุ่มทั้งหมด ----------
 
 const act = (msg) => net.send({ type: 'act', stamp: S.game.stamp, ...msg });
-// ชี้เป้าไม่ได้เอาการ์ด จึงเลือกคนที่หมดมือแล้วได้ด้วย
-const canTarget = (p, { card: c, n }) => p.alive && p.id !== S.you && (p.count > 0 || (n === 1 && c === 'point'));
+// ชี้เป้าไม่ได้เอาการ์ด จึงเลือกคนที่หมดมือแล้วได้ด้วย ส่วนไดร์เป่าขนใช้กับคนที่เปียกแล้วและยังเปิดหน้าจออยู่
+const canTarget = (p, { card: c, n }) => (n === 1 && c === 'dryer' ? !p.alive && S.members.some((m) => m.id === p.id && m.online)
+  : p.alive && p.id !== S.you && (p.count > 0 || (n === 1 && c === 'point')));
 
 function startAim(aim) {
-  if (!S.game.players.some((p) => canTarget(p, aim))) return toast('เพื่อนไม่มีการ์ดเหลือให้เอาแล้ว');
+  if (!S.game.players.some((p) => canTarget(p, aim))) {
+    return toast(aim.n === 1 && aim.card === 'dryer' ? 'ยังไม่มีเพื่อนที่เปียกให้เป่า' : 'เพื่อนไม่มีการ์ดเหลือให้เอาแล้ว');
+  }
   ui.aim = aim;
   render();
 }
@@ -956,7 +1007,7 @@ const DO = {
   kick: (id) => net.send({ type: 'kick', id }),
   set(arg) {
     const [key, value] = arg.split(':');
-    net.send({ type: 'settings', [key]: key === 'turnSecs' ? Number(value) : value });
+    net.send({ type: 'settings', [key]: key === 'turnSecs' ? Number(value) : EXTRAS.includes(key) ? value === 'true' : value });
   },
   start: () => net.send({ type: 'start' }),
   lobby: () => net.send({ type: 'lobby' }),
@@ -1038,7 +1089,7 @@ const DO = {
     ui.sel = ui.aim = null;
   },
   five() {
-    const kinds = [...new Set(S.game.hand)];
+    const kinds = playable(S.game.hand);
     ui.five = { set: kinds.length === 5 ? kinds : [], ok: false };
     openSheet(fiveHtml(), { phase: 'play' });
   },

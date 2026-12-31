@@ -7,7 +7,7 @@ export const BOT_NAMES = [
 ];
 
 // การ์ดที่บอทยอมเสียก่อน -> หวงที่สุด
-const VALUE = ['siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'beg', 'sneak', 'trade', 'peek', 'arrange', 'pass', 'point', 'reverse', 'sleep', 'ignore', 'escape'];
+const VALUE = ['bath', 'siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'beg', 'sneak', 'trade', 'peek', 'arrange', 'pass', 'point', 'reverse', 'sleep', 'dryer', 'ignore', 'stash', 'escape'];
 
 const pickFrom = (list, rand) => list[Math.floor(rand() * list.length)];
 
@@ -19,12 +19,7 @@ export function wantsNope(view, id, rand) {
   if (p.by === id) return !live && rand() < 0.6;
   if (!live) return false;
   if (p.target === id) return rand() < 0.6;
-  if (p.kind === 'pass') {
-    const order = view.players.filter((x) => x.alive).map((x) => x.id);
-    const next = order[(order.indexOf(p.by) + view.dir + order.length) % order.length];
-    return next === id && rand() < 0.65;
-  }
-  return false;
+  return p.kind === 'pass' && view.next === id && rand() < 0.65;
 }
 
 /** บอทที่เปียกแล้วจะสะบัดน้ำใส่ใคร (null = ใส่กองจั่ว) */
@@ -33,7 +28,7 @@ export function prankTarget(view, rand) {
   return dry.length && rand() < 0.6 ? pickFrom(dry, rand).id : null;
 }
 
-/** memo = { rev, top } สิ่งที่บอทแอบส่องไว้, played = เล่นไปกี่ใบแล้วในเทิร์นนี้ */
+/** view.wet = เพื่อนที่เปียกและยังอยู่ในห้อง, memo = { rev, top } สิ่งที่บอทแอบส่องไว้, played = เล่นไปกี่ใบแล้วในเทิร์นนี้ */
 export function decide(view, id, memo, played, rand) {
   const { hand, phase } = view;
   if (phase === 'favor') return { a: 'give', card: VALUE.find((c) => hand.includes(c)) };
@@ -57,7 +52,7 @@ export function decide(view, id, memo, played, rand) {
   const count = (c) => hand.filter((x) => x === c).length;
   const known = memo && memo.rev === view.deckRev ? memo.top : null;
   const risk = known ? (known === 'bath' ? 1 : 0) : view.baths / view.deck;
-  const scared = risk > (has('escape') ? 0.45 : 0.18);
+  const scared = risk > (has('escape') || has('stash') ? 0.45 : 0.18);
 
   const rivals = view.players.filter((p) => p.alive && p.id !== id);
 
@@ -66,6 +61,7 @@ export function decide(view, id, memo, played, rand) {
     if (has('arrange')) return { a: 'play', card: 'arrange', n: 1 };
     if (has('point')) return { a: 'play', card: 'point', n: 1, target: pickFrom(rivals, rand).id };
     if (has('pass')) return { a: 'play', card: 'pass', n: 1 };
+    if (has('dryer') && view.wet?.length) return { a: 'play', card: 'dryer', n: 1, target: pickFrom(view.wet, rand) };
     if (has('sleep')) return { a: 'play', card: 'sleep', n: 1 };
     if (has('reverse')) return { a: 'play', card: 'reverse', n: 1 };
     if (risk === 1 && has('bottom')) return { a: 'play', card: 'bottom', n: 1 };
@@ -74,9 +70,9 @@ export function decide(view, id, memo, played, rand) {
 
   // ไม่มีหนีทันแล้ว: ขอแลกมือกับคนที่มีการ์ดเยอะสุด
   const rich = rivals.reduce((a, b) => (b.count > a.count ? b : a));
-  if (has('trade') && !has('escape') && rich.count >= hand.length) return { a: 'play', card: 'trade', n: 1, target: rich.id };
+  if (has('trade') && !has('escape') && !rich.stash && rich.count >= hand.length) return { a: 'play', card: 'trade', n: 1, target: rich.id };
 
-  const others = rivals.filter((p) => p.count > 0);
+  const others = rivals.filter((p) => p.count > 0 && !p.stash); // ไม่หยิบจากคนที่ซุกขันไว้
   if (others.length && played < 2 && rand() < 0.5) {
     const target = pickFrom(others, rand).id;
     const cats = [...new Set(hand)].filter((c) => CARDS[c].cat);

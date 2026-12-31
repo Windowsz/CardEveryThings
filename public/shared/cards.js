@@ -3,10 +3,17 @@ export const MAX_PLAYERS = 15;
 export const MIN_PLAYERS = 2;
 
 // perDeck = จำนวนใบต่อ 1 สำรับ (ใช้ 1 สำรับต่อผู้เล่น 5 คน), aim = ต้องเลือกเพื่อน 1 คน
+// extra = การ์ดเสริม มีเฉพาะห้องที่หัวห้องเปิดไว้
 export const CARDS = {
   escape: {
     name: 'หนีทัน',
     desc: 'รอดจากการโดนอาบน้ำ 1 ครั้ง แล้วเอาขันไปซ่อนในกองตรงไหนก็ได้ เกมใช้ให้เองตอนจั่วเจอขัน',
+  },
+  stash: {
+    name: 'ซุกขัน',
+    desc: 'จั่วเจอขันแล้วไม่เปียก เก็บขันไว้ในมือแทน ใครมาหยิบหรือสลับมือเอาไป คนนั้นโดนแทน เกมใช้ให้เองก่อนหนีทัน',
+    extra: true,
+    perDeck: 2,
   },
   ignore: {
     name: 'เมิน',
@@ -33,6 +40,13 @@ export const CARDS = {
     name: 'กลับหลังหัน',
     desc: 'จบเทิร์นนี้โดยไม่ต้องจั่ว แล้ววงเปลี่ยนไปเล่นย้อนทาง',
     perDeck: 3,
+  },
+  dryer: {
+    name: 'ไดร์เป่าขน',
+    desc: 'ไม่ต้องจั่ว ให้เพื่อนที่เปียก 1 คนกลับมาเล่นแทน พร้อมการ์ดใหม่ 3 ใบ แต่ขันในกองเพิ่ม 1 ใบ',
+    aim: true,
+    extra: true,
+    perDeck: 2,
   },
   peek: {
     name: 'ตาแมว',
@@ -87,8 +101,11 @@ const CAT_DESC = 'แมวไทย ใช้เดี่ยวๆ ไม่ไ
 for (const c of Object.values(CARDS)) if (c.cat) c.desc = CAT_DESC;
 
 export const TYPES = Object.keys(CARDS);
-// การ์ดทุกแบบที่อยู่ในมือได้ (ทุกแบบยกเว้นขันอาบน้ำ)
+// การ์ดทุกแบบที่เล่นหรือขอกันได้ (ทุกแบบยกเว้นขันอาบน้ำ)
 export const HAND_TYPES = TYPES.filter((t) => t !== 'bath');
+export const EXTRAS = TYPES.filter((t) => CARDS[t].extra);
+/** การ์ดที่มีในเกมนี้ extras = การ์ดเสริมที่ห้องเปิดไว้ */
+export const typesWith = (extras) => HAND_TYPES.filter((t) => !CARDS[t].extra || extras.includes(t));
 
 export const EMOTES = ['เมี้ยว!', '555', 'ฝากไว้ก่อนเถอะ', 'รอดแล้ว!', 'เร็วๆ หน่อย', 'ขอโทษน้า',
   'กากๆ', 'บ๊ายบายนะจ้ะ', 'ไหวป่าวน้อง', 'ก็มาดิค๊าบ', 'สบายๆป่ะ'];

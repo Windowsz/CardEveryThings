@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { Hub, MemoryStore } from '../public/shared/hub.js';
+import { command, createRoom, disconnect, join } from '../public/shared/room.js';
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 }));
 afterEach(() => mock.timers.reset());
@@ -290,4 +291,58 @@ test('รีเกม: หัวห้องเริ่มใหม่กลา
   await turn.send({ type: 'act', stamp: old, a: 'draw' });
   await flush();
   assert.equal(host.state.game.deck, deck);
+});
+
+test('การ์ดเสริม: ปิดไว้ก่อน หัวห้องเปิดทีละใบได้ ห้องเก่าที่ไม่มีค่านี้ถือว่าปิด', async () => {
+  const { store, clients } = await room(2);
+  const [host, friend] = clients;
+  assert.deepEqual([host.state.settings.stash, host.state.settings.dryer], [false, false]);
+  await friend.send({ type: 'settings', stash: true });
+  assert.match(friend.error.msg, /หัวห้อง/);
+  for (const bad of ['true', 1, null, {}]) await host.send({ type: 'settings', stash: bad });
+  assert.equal(host.state.settings.stash, false);
+  await host.send({ type: 'settings', stash: true });
+  await flush();
+  assert.deepEqual([friend.state.settings.stash, friend.state.settings.dryer], [true, false]);
+  await host.send({ type: 'start' });
+  await flush();
+  assert.deepEqual(friend.state.game.extras, ['stash']);
+  await host.send({ type: 'settings', stash: false });
+  assert.match(host.error.msg, /รอเกมนี้จบก่อน/);
+
+  const old = createRoom('12345');
+  delete old.settings.stash;
+  delete old.settings.dryer;
+  for (const name of ['ก', 'ข']) join(old, { name, avatar: 0 }, 1);
+  command(old, old.hostId, { type: 'start' }, 2);
+  assert.deepEqual(old.game.extras, []);
+});
+
+test('ไดร์เป่าขนใช้กับเพื่อนที่หลุดอยู่ไม่ได้ และบอทเล่นการ์ดเสริมจนจบเกม', async () => {
+  const { clients } = await room(1);
+  const [me] = clients;
+  for (let i = 0; i < 9; i++) await me.send({ type: 'bot' });
+  await me.send({ type: 'settings', length: 'quick', turnSecs: 15, stash: true, dryer: true });
+  const kinds = new Set();
+  for (let round = 0; round < 6 && !(kinds.has('revive') && kinds.has('stashed')); round++) {
+    await me.send({ type: 'start' });
+    for (let i = 0; i < 2500 && me.state.game.phase !== 'over'; i++) await pass(1000);
+    assert.equal(me.state.game.phase, 'over');
+    for (const e of me.inbox.flatMap((m) => m.events ?? [])) kinds.add(e.t);
+    me.inbox = [];
+  }
+  assert.ok(kinds.has('revive') && kinds.has('stashed'));
+
+  const r = createRoom('12345');
+  const [a, b, c] = ['ก', 'ข', 'ค'].map((name) => join(r, { name, avatar: 0, sid: name }, 1));
+  command(r, a.id, { type: 'settings', dryer: true }, 1);
+  command(r, a.id, { type: 'start' }, 1);
+  Object.assign(r.game, { turn: a.id, alive: [a.id, c.id], out: [b.id] });
+  r.game.hands[a.id] = ['dryer'];
+  const move = { type: 'act', a: 'play', card: 'dryer', target: b.id, stamp: r.game.stamp };
+  disconnect(r, b.id, 'ข', 2);
+  assert.throws(() => command(r, a.id, move, 3), /ไม่ได้อยู่หน้าจอ/);
+  join(r, { token: b.token, sid: 'ข', resume: true }, 4);
+  command(r, a.id, { ...move, stamp: r.game.stamp }, 5);
+  assert.equal(r.game.phase, 'pending');
 });

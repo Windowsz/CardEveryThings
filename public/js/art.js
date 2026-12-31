@@ -34,13 +34,13 @@ function eyes(mood, left, right) {
 }
 
 /** ดาว 5 แฉก */
-function star(cx, cy, R, r) {
+function star(cx, cy, R, r, points = 5) {
   const at = (k) => {
-    const a = (k * Math.PI) / 5 - Math.PI / 2;
+    const a = (k * Math.PI) / points - Math.PI / 2;
     const d = k % 2 ? r : R;
     return `${(cx + d * Math.cos(a)).toFixed(1)} ${(cy + d * Math.sin(a)).toFixed(1)}`;
   };
-  return `M${Array.from({ length: 10 }, (_, k) => at(k)).join('L')}Z`;
+  return `M${Array.from({ length: points * 2 }, (_, k) => at(k)).join('L')}Z`;
 }
 const heart = (x, y, s = 1) => `<path transform="translate(${x} ${y}) scale(${s})" d="M0 14L-16 -2C-26 -16 -8 -26 0 -12C8 -26 26 -16 16 -2Z"`;
 
@@ -164,6 +164,10 @@ const dipper = (t, water = true) => `<g transform="${t}">
   ${water ? '<path d="M36 33q14 -7 28 0M72 38q14 -7 28 0" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>' : ''}
   <path d="M34 66L38 90" stroke="#ff8d92" stroke-width="7" stroke-linecap="round"/></g>`;
 
+const blower = (t) => `<g transform="${t}"><path d="M2 26L18 92C20 102 42 100 40 88L32 22Z" fill="#b5121c" ${line}/>
+  <path d="M-44 -18L-6 -30H22A30 30 0 0 1 22 30H-6L-44 18Z" fill="#ff5d5d" ${line}/>
+  <path d="M-44 -22V22" ${line}/><circle cx="20" cy="0" r="14" fill="#fff" ${line}/></g>`;
+
 const paw = (fur, t = '') => `<g transform="${t}"><path d="M-22 60V4C-22 -26 22 -26 22 4V60Z" fill="${fur}" ${line}/><path d="M-8 -2V8M8 -2V8" ${thin}/></g>`;
 
 // อุ้งเท้าเกาะขอบ ปลายเท้าชี้ลง
@@ -178,6 +182,7 @@ const KONJA = { ...BLACK, fur: '#2c2c3b' };
 export const CARD_COLOR = {
   bath: '#15151f', escape: '#48b87c', ignore: '#e3202c', pass: '#ff8f3a', sleep: '#7c6bd6', peek: '#1fb3b0', bottom: '#b5d93a',
   point: '#8fd3f4', arrange: '#d65fae', sneak: '#5a63ad', reverse: '#f3eddc', trade: '#a8ecd0',
+  stash: '#c3a6f5', dryer: '#4a9be8',
   scratch: '#c58a4a', beg: '#ff7fa3', siam: '#f1d3a4', korat: '#b9c9da', manee: '#ffd94d', copper: '#eec3a0', konja: '#a9a4c9',
 };
 
@@ -240,6 +245,15 @@ const ART = {
     <path d="M50 108H74C72 121 52 121 50 108ZM94 108H118C116 121 96 121 94 108Z" fill="#c9ec5c"/><circle cx="66" cy="112" r="4.5" fill="${INK}"/><circle cx="110" cy="112" r="4.5" fill="${INK}"/>
     <g transform="rotate(12 156 144)"><rect x="126" y="102" width="58" height="82" rx="8" fill="#e3202c" ${line}/><circle cx="155" cy="143" r="19" fill="#fff"/></g>
     ${paw('#9fb0c4', 'translate(140 176) rotate(14) scale(.72)')}`,
+  stash: `${dipper('translate(118 66) rotate(-34) scale(.62)')}
+    ${small('stash', TUX, 'wink', 0, -4, 0.8)}
+    <path d="M-8 240V152C10 120 44 110 84 114C132 110 178 120 208 158V240Z" fill="#ffcf3f" ${line}/>
+    <path d="M30 240C34 196 30 164 40 140M98 240C94 192 100 164 94 140M160 240C164 196 158 172 164 150" stroke="#e39a1c" stroke-width="6" fill="none" stroke-linecap="round"/>
+    ${grip('#33384d', 'translate(36 130) rotate(6) scale(.72)')}${grip('#33384d', 'translate(102 128) rotate(-6) scale(.72)')}`,
+  dryer: `<path d="${star(80, 136, 82, 64, 14)}" fill="#fff" ${line}/>
+    ${small('dryer', MANEE, 'star', 14, 68, 0.66)}
+    <path d="M112 62C108 72 102 76 94 78M92 44C86 54 78 56 68 54M128 82C126 92 122 98 114 102" stroke="#fff" stroke-width="8" fill="none" stroke-linecap="round"/>
+    ${blower('translate(152 40) rotate(-42) scale(.86)')}`,
   siam: small('siam', SIAM, 'ok', 0, 4, 1),
   korat: small('korat', KORAT, 'smug', 0, 4, 1),
   manee: small('manee', MANEE, 'ok', 0, 4, 1),
@@ -261,7 +275,7 @@ const symbol = (id, body, box = '0 0 200 200') => `<symbol id="${id}" viewBox="$
 export function sprite() {
   return `<svg width="0" height="0" style="position:absolute" aria-hidden="true">${
     Object.entries(ART).map(([k, v]) => symbol(`art-${k}`, v)).join('')}${
-    symbol('dipper', dipper('translate(6 20)'), '0 0 212 146')}${symbol('hero', HERO, '0 0 400 330')}</svg>`;
+    symbol('dipper', dipper('translate(6 20)'), '0 0 212 146')}${symbol('blower', blower('translate(52 36)'), '0 0 112 140')}${symbol('hero', HERO, '0 0 400 330')}</svg>`;
 }
 
 // แมวแต่งได้หลายล้านแบบ จึงวาดเฉพาะตัวที่ใช้จริง ครั้งแรกที่เจอ

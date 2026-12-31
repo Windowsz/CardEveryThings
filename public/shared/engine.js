@@ -1,7 +1,8 @@
 // กติกาเกมล้วนๆ ไม่มีเครือข่าย ไม่มีตัวจับเวลา ใช้ร่วมกันทั้งเซิร์ฟเวอร์และเบราว์เซอร์
-import { CARDS, HAND_TYPES, MAX_PLAYERS, MIN_PLAYERS } from './cards.js';
+import { CARDS, HAND_TYPES, MAX_PLAYERS, MIN_PLAYERS, typesWith } from './cards.js';
 
 const HAND_SIZE = 7;
+const BACK_SIZE = 3; // การ์ดที่ได้ตอนโดนเป่าขนกลับเข้าวง
 
 /** เล่นผิดกติกา ข้อความนี้ส่งให้ผู้เล่นเห็นได้เลย */
 export class RuleError extends Error {}
@@ -27,6 +28,11 @@ function safeCap(players, length) {
   return length === 'quick' ? Math.max(6, Math.ceil(players * 1.5)) : Math.max(20, Math.ceil(players * 2.2));
 }
 
+/** การ์ดทั้งสำรับที่ใช้แจก ยังไม่รวมหนีทันกับขัน */
+function pile(extras, decks) {
+  return typesWith(extras).flatMap((type) => Array((CARDS[type].perDeck ?? 0) * decks).fill(type));
+}
+
 /**
  * ช่วงของเกม (phase)
  *  play    เจ้าของเทิร์นเลือกเล่นการ์ดหรือจั่ว
@@ -34,22 +40,26 @@ function safeCap(players, length) {
  *  favor   คนโดนอ้อนกำลังเลือกการ์ดให้
  *  sneak   คนเล่นย่องเบากำลังเลือกการ์ดคว่ำจากมือเพื่อน
  *  arrange คนเล่นตาทิพย์กำลังเรียงการ์ดบนกอง
- *  splash  จั่วเจอขัน กำลังโชว์ให้ทุกคนลุ้น
+ *  splash  เจอขัน กำลังโชว์ให้ทุกคนลุ้น
  *  hide    หนีทัน กำลังเลือกที่ซ่อนขัน
  *  over    จบเกม
  *
  * stamp เพิ่มทุกครั้งที่ต้องเริ่มจับเวลาใหม่ และใช้กันการกดซ้ำหรือกดชนกัน
+ *
+ * ขันทั้งเกม (ในกอง + ที่ซุกไว้ในมือ + ใบที่กำลังโชว์หรือกำลังหาที่ซ่อน) = จำนวนคนที่ยังแห้ง - 1 เสมอ
  */
 export class Game {
-  constructor(ids, { length = 'normal', rand = secureRandom } = {}) {
+  constructor(ids, { length = 'normal', extras = [], rand = secureRandom } = {}) {
     if (ids.length < MIN_PLAYERS || ids.length > MAX_PLAYERS) {
       throw new RuleError(`ต้องมีผู้เล่น ${MIN_PLAYERS}-${MAX_PLAYERS} คน`);
     }
     this.rand = rand;
+    this.extras = extras; // การ์ดเสริมที่ห้องนี้เปิดไว้
     this.order = shuffle([...ids], rand);
     this.hands = {};
     this.alive = [...ids];
     this.out = []; // ลำดับคนตกรอบ คนแรกตกก่อน
+    this.gone = []; // คนที่ออกจากห้องไปแล้ว เป่าขนให้กลับมาไม่ได้
     this.discard = [];
     this.events = [];
     this.stamp = 1;
@@ -61,12 +71,7 @@ export class Game {
     this.winner = null;
 
     const n = ids.length;
-    const pool = [];
-    const decks = Math.ceil(n / 5);
-    for (const [type, card] of Object.entries(CARDS)) {
-      for (let i = 0; i < (card.perDeck ?? 0) * decks; i++) pool.push(type);
-    }
-    shuffle(pool, rand);
+    const pool = shuffle(pile(extras, Math.ceil(n / 5)), rand);
     for (const id of this.order) {
       this.hands[id] = ['escape', ...pool.splice(0, HAND_SIZE)];
     }
@@ -81,6 +86,7 @@ export class Game {
     this.turn = this.order[0];
     this.turnsLeft = 1;
     this.passed = null; // ใครโบ้ยหรือชี้เป้าเทิร์นนี้มาให้
+    this.sub = null; // เจ้าของเทิร์นเพิ่งโดนเป่าขน กำลังเล่นแทนตาของใคร
     this.spied = {}; // สิ่งที่แต่ละคนส่องไว้ {id: {at, cards, gone, why}} ดู view()
     this.dir = 1; // ทิศที่วงเล่น 1 = ตามลำดับ, -1 = ย้อนทาง
     this.pranks = []; // แมวเปียกที่รอสะบัดน้ำตอนเปลี่ยนตา [{by, target}]
@@ -97,7 +103,7 @@ export class Game {
 
   static from(data, rand = secureRandom) {
     // ค่าตั้งต้นเผื่อเกมที่เริ่มไว้ก่อนมีการ์ดชุดนี้
-    const fresh = { dir: 1, pranks: [], pranked: [], spied: {} };
+    const fresh = { dir: 1, pranks: [], pranked: [], spied: {}, extras: [], gone: [], sub: null };
     return Object.assign(Object.create(Game.prototype), fresh, data, { rand, events: [] });
   }
 
@@ -128,6 +134,16 @@ export class Game {
     return null;
   }
 
+  /** คนที่จะได้เล่นต่อจากเทิร์นนี้ คนที่เล่นแทนเพื่อนไม่ทำให้วงข้ามใคร และไม่ได้เล่นติดกันสองตา */
+  next() {
+    const id = this.nextAlive(this.sub ?? this.turn);
+    return this.sub && id === this.turn ? this.nextAlive(id) : id;
+  }
+
+  stashed(id) {
+    return this.hand(id).filter((c) => c === 'bath').length;
+  }
+
   take(id, type) {
     const hand = this.hand(id);
     const i = hand.indexOf(type);
@@ -146,6 +162,23 @@ export class Game {
     for (const [id, spy] of Object.entries(this.spied)) if (id !== except) spy.why ??= { t: why, by };
   }
 
+  /** สอดขันเข้ากองแบบสุ่มที่ */
+  tuck(n, why, by) {
+    if (!n) return;
+    for (let i = 0; i < n; i++) this.deck.splice(Math.floor(this.rand() * (this.deck.length + 1)), 0, 'bath');
+    this.deckRev++;
+    this.spoil(why, by);
+  }
+
+  /** ขันที่ซุกไว้ในมือหล่นกลับเข้ากองทั้งหมด */
+  spill(id) {
+    const n = this.stashed(id);
+    if (!n) return;
+    this.hands[id] = this.hand(id).filter((c) => c !== 'bath');
+    this.tuck(n, 'fell', id);
+    this.emit('fell', { by: id });
+  }
+
   // ---------- สิ่งที่ผู้เล่นทำได้ ----------
 
   play(id, { card, n = 1, target = null, want = null, set = null }) {
@@ -155,6 +188,7 @@ export class Game {
     if (set) {
       kind = 'five';
       need(Array.isArray(set) && set.length === 5 && new Set(set).size === 5, 'ต้องเลือกการ์ด 5 แบบที่ไม่ซ้ำกัน');
+      need(!set.includes('bath'), 'ขันที่ซุกไว้เล่นไม่ได้');
       need(this.discard.includes(want), 'ไม่มีการ์ดใบนั้นในกองทิ้ง');
       cards = [...set];
     } else {
@@ -163,7 +197,7 @@ export class Game {
       cards = Array(n).fill(card);
       if (n === 1) {
         need(card !== 'ignore', 'เมินใช้ได้ตอนมีคนเล่นการ์ดเท่านั้น');
-        need(card !== 'escape', 'หนีทันจะถูกใช้เองตอนจั่วเจอขัน');
+        need(card !== 'escape' && card !== 'stash', `${CARDS[card].name}จะถูกใช้เองตอนจั่วเจอขัน`);
         need(!CARDS[card].cat, 'การ์ดแมวต้องใช้ 2 ใบขึ้นไป');
         kind = card;
       } else {
@@ -174,9 +208,11 @@ export class Game {
     for (const t of new Set(cards)) {
       need(count(t) >= cards.filter((c) => c === t).length, 'คุณมีการ์ดไม่พอ');
     }
-    if (kind === 'triple') need(HAND_TYPES.includes(want), 'เลือกก่อนว่าอยากได้การ์ดอะไร');
+    if (kind === 'triple') need(typesWith(this.extras).includes(want), 'เลือกก่อนว่าอยากได้การ์ดอะไร');
     const aimed = n > 1 ? !set : Boolean(CARDS[kind]?.aim);
-    if (aimed) {
+    if (kind === 'dryer') {
+      need(this.out.includes(target) && !this.gone.includes(target), 'เลือกเพื่อนที่เปียกแล้วและยังอยู่ในห้อง');
+    } else if (aimed) {
       need(target !== id && this.alive.includes(target), 'เลือกเพื่อนที่ยังอยู่ในเกม');
       need(kind === 'point' || this.hand(target).length > 0, 'คนนี้ไม่มีการ์ดเหลือแล้ว');
     }
@@ -231,11 +267,17 @@ export class Game {
       this.endTurn();
       return;
     }
-    const saved = this.take(id, 'escape');
-    if (saved) this.discard.push('escape');
-    this.splash = { by: id, saved };
+    this.meetBath(id, { bottom });
+  }
+
+  /** เจอขัน จั่วเอง หรือไปเอามาจากมือคนที่ซุกไว้ (from) ก็โดนเหมือนกัน: ใช้ซุกขันก่อน แล้วค่อยหนีทัน */
+  meetBath(id, { bottom = false, from = null }) {
+    const kept = this.take(id, 'stash');
+    const saved = kept || this.take(id, 'escape');
+    if (saved) this.discard.push(kept ? 'stash' : 'escape');
+    this.splash = { by: id, saved, kept, from };
     this.setPhase('splash');
-    this.emit('bath', { by: id, saved, bottom });
+    this.emit('bath', { by: id, saved, kept, bottom, from });
   }
 
   /** pos 0 = บนสุด, deck.length = ล่างสุด */
@@ -255,8 +297,9 @@ export class Game {
     need(this.phase === 'favor' && this.favor.target === id, 'ตอนนี้ไม่มีใครขอการ์ดคุณ');
     const { by } = this.favor;
     need(this.take(id, card), 'คุณไม่มีการ์ดใบนี้');
-    this.hand(by).push(card);
     this.favor = null;
+    if (card === 'bath') return this.meetBath(by, { from: id });
+    this.hand(by).push(card);
     this.emit('give', { by: id, to: by }, { [id]: { card }, [by]: { card } });
     this.setPhase('play');
   }
@@ -273,6 +316,7 @@ export class Game {
 
   steal(by, to, i) {
     const [card] = this.hand(to).splice(i, 1);
+    if (card === 'bath') return this.meetBath(by, { from: to });
     this.hand(by).push(card);
     this.emit('steal', { by, to }, { [by]: { card }, [to]: { card } });
   }
@@ -314,7 +358,8 @@ export class Game {
       const hand = this.hand(target);
       if (hand.length) {
         const [card] = hand.splice(Math.floor(this.rand() * hand.length), 1);
-        this.discard.push(card);
+        if (card === 'bath') this.tuck(1, 'fell', target);
+        else this.discard.push(card);
         this.emit('prank', { by, to: target, card });
         return;
       }
@@ -326,20 +371,27 @@ export class Game {
 
   /** ออกจากเกมกลางคัน: การ์ดหายไป และเอาขันออก 1 ใบให้จำนวนยังพอดีคน */
   forfeit(id) {
+    if (!this.gone.includes(id)) this.gone.push(id);
     if (this.phase === 'over' || !this.alive.includes(id)) return;
     this.emit('left', { by: id });
     this.knockOut(id);
     if (this.phase === 'over') return;
 
     const held = ['splash', 'hide'].includes(this.phase) && this.turn !== id ? 1 : 0;
-    while (this.bathsInDeck() + held > this.alive.length - 1) {
+    const hidden = () => this.alive.reduce((sum, p) => sum + this.stashed(p), 0);
+    while (this.bathsInDeck() + hidden() + held > this.alive.length - 1) {
+      if (!this.bathsInDeck()) { // เหลือแต่ใบที่ซุกไว้
+        this.take(this.alive.find((p) => this.stashed(p)), 'bath');
+        continue;
+      }
       this.deck.splice(this.deck.indexOf('bath'), 1);
       this.deckRev++;
       for (const spy of Object.values(this.spied)) if (spy.cards.includes('bath', spy.gone)) spy.why ??= { t: 'left', by: id };
     }
+    if (!held) this.refill();
     if (this.turn === id) {
       this.pending = this.favor = this.sneak = this.splash = null;
-      this.startTurn(this.nextAlive(id));
+      this.startTurn(this.next());
     } else if ((this.favor ?? this.sneak)?.target === id) {
       this.favor = this.sneak = null;
       this.setPhase('play');
@@ -394,11 +446,14 @@ export class Game {
       case 'point': {
         const turns = this.passed ? this.turnsLeft + 2 : 2;
         // เป้าหมายอาจเพิ่งออกจากเกมไประหว่างรอเมิน
-        const to = this.alive.includes(p.target) ? p.target : this.nextAlive(p.by);
+        const to = this.alive.includes(p.target) ? p.target : this.next();
         this.emit('pass', { by: p.by, to, turns, kind: p.kind });
         this.startTurn(to, turns, p.by);
         break;
       }
+      case 'dryer':
+        this.revive(p.by, p.target);
+        break;
       case 'peek':
         this.spied[p.by] = { at: this.stamp, cards: this.deck.slice(0, 3), gone: 0, why: null };
         this.emit('peek', { by: p.by }, { [p.by]: { cards: this.deck.slice(0, 3) } });
@@ -433,6 +488,10 @@ export class Game {
         if (this.hand(p.target).length) {
           [this.hands[p.by], this.hands[p.target]] = [this.hand(p.target), this.hand(p.by)];
           this.emit('trade', { by: p.by, to: p.target });
+          if (this.take(p.by, 'bath')) { // ได้ขันที่เพื่อนซุกไว้มาด้วย โดนทีเดียวพอ ถ้ามีอีกให้หล่นเข้ากอง
+            this.spill(p.by);
+            this.meetBath(p.by, { from: p.target });
+          }
         } else this.emit('miss', { by: p.by, to: p.target });
         break;
       case 'pair': {
@@ -455,20 +514,46 @@ export class Game {
     }
   }
 
+  /** เป่าขนเพื่อนที่เปียกให้กลับมาเล่นตานี้แทน แล้ววงเล่นต่อจากคนที่เป่า */
+  revive(by, to) {
+    if (this.gone.includes(to)) { // เพิ่งออกจากห้องไประหว่างรอเมิน
+      this.discard.splice(this.discard.lastIndexOf('dryer'), 1);
+      this.hand(by).push('dryer');
+      this.emit('fizzle', { by, to });
+      return;
+    }
+    this.out = this.out.filter((p) => p !== to);
+    this.alive.push(to);
+    // เปียกอีกเมื่อไหร่ก็แกล้งเพื่อนได้ใหม่ ของที่สั่งค้างไว้ยกเลิก
+    this.pranks = this.pranks.filter((p) => p.by !== to);
+    this.pranked = this.pranked.filter((p) => p !== to);
+    this.hands[to] = shuffle(pile(this.extras, 1).filter((c) => c !== 'dryer'), this.rand).slice(0, BACK_SIZE);
+    this.tuck(1, 'dryer', by);
+    this.emit('revive', { by, to });
+    this.startTurn(to, 1, null, this.sub ?? by);
+  }
+
   settleSplash() {
-    const { by, saved } = this.splash;
+    const { by, saved, kept } = this.splash;
     this.splash = null;
+    if (kept) {
+      this.hand(by).push('bath');
+      this.emit('stashed', { by });
+      this.endTurn();
+      return;
+    }
     if (saved) {
       this.setPhase('hide');
       return;
     }
     this.emit('out', { by });
     this.knockOut(by);
-    if (this.phase !== 'over') this.startTurn(this.nextAlive(by));
+    if (this.phase !== 'over') this.startTurn(this.next());
   }
 
   knockOut(id) {
     this.alive = this.alive.filter((p) => p !== id);
+    if (this.alive.length > 1) this.spill(id);
     this.hands[id] = [];
     delete this.spied[id];
     this.out.push(id);
@@ -484,17 +569,25 @@ export class Game {
     if (this.turnsLeft > 1) {
       this.turnsLeft--;
       this.setPhase('play');
+      this.refill();
     } else {
-      this.startTurn(this.nextAlive(this.turn));
+      this.startTurn(this.next());
     }
   }
 
-  startTurn(id, turns = 1, passed = null) {
+  startTurn(id, turns = 1, passed = null, sub = null) {
     this.turn = id;
     this.turnsLeft = turns;
     this.passed = passed;
+    this.sub = sub;
     this.setPhase('play');
+    this.refill();
     this.runPrank();
+  }
+
+  /** ในกองต้องมีขันเสมอ ไม่งั้นเกมไม่จบ: ถ้าไปอยู่ในมือหมด ให้หล่นกลับเข้ากอง */
+  refill() {
+    if (!this.bathsInDeck()) for (const id of this.alive) this.spill(id);
   }
 
   // ---------- มุมมองของผู้เล่นแต่ละคน ----------
@@ -522,14 +615,17 @@ export class Game {
       turn: this.turn,
       turnsLeft: this.turnsLeft,
       passed: this.passed,
+      sub: this.sub,
+      next: this.phase === 'over' ? null : this.next(),
+      extras: this.extras,
       // at = เลขประจำการส่องครั้งนั้น (0 = เรียงเอง), gone = ถูกจั่วไปแล้วกี่ใบ, why = ทำไมใช้ไม่ได้แล้ว
       spy: this.spied[id] ? { ...this.spied[id] } : null,
       dir: this.dir,
       prank: this.prankState(id),
-      players: this.order.map((p) => ({ id: p, alive: this.alive.includes(p), count: this.hand(p).length })),
+      players: this.order.map((p) => ({ id: p, alive: this.alive.includes(p), count: this.hand(p).length, stash: this.stashed(p) })),
       hand: [...this.hand(id)].sort((a, b) => HAND_TYPES.indexOf(a) - HAND_TYPES.indexOf(b)),
       deck: this.deck.length,
-      baths: this.bathsInDeck(), // ทุกคนนับเองได้อยู่แล้วจากจำนวนคนที่เหลือ
+      baths: this.bathsInDeck(), // ทุกคนนับเองได้อยู่แล้วจากจำนวนคนที่เหลือ กับขันที่ซุกไปต่อหน้าทุกคน
       discard: [...this.discard],
       pending: this.pending && { ...this.pending },
       favor: this.favor && { ...this.favor },

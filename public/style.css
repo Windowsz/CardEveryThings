@@ -118,6 +118,13 @@ input::placeholder { color: #767a8c; }
 .seg:last-child { border-radius: 0 12px 12px 0; }
 .seg[aria-pressed=true] { background: var(--soap); }
 .seg:disabled:not([aria-pressed=true]) { color: #6c6f80; }
+/* การ์ดเสริม: เปิดปิดได้ทีละใบ */
+.extras { flex-basis: 100%; max-width: 520px; }
+.extra { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 8px; }
+.extra i { position: relative; aspect-ratio: 1; border: 2.5px solid var(--ink); border-radius: 12px; background: var(--c); overflow: hidden; }
+.extra p { font-size: 13px; line-height: 1.35; }
+.extra b { display: block; font-size: 16px; }
+.extra .seg { min-width: 52px; }
 .lobby footer { position: sticky; bottom: 0; margin-top: -18px; text-align: center; padding: 14px 16px calc(18px + var(--safe-b)); background: var(--water); border-top: 3px solid var(--ink); }
 .lobby footer .btn { min-width: min(100%, 320px); min-height: 58px; font-size: 22px; }
 .lobby footer p { display: table; margin: 8px auto 0; padding: 4px 14px; background: #fff; border-radius: 10px; font-weight: 600; }
@@ -133,6 +140,9 @@ input::placeholder { color: #767a8c; }
 .cats li:has(.turn) { z-index: 1; }
 .cat { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; text-align: center; border-radius: 12px; }
 .cat .ring { display: block; width: calc(var(--size) + 2px); margin: auto; padding: calc(var(--size) * .065); border-radius: 50%; }
+/* ขันที่ซุกไว้ โผล่มาจากหลังหัวนิดนึง */
+.cat .ring { position: relative; isolation: isolate; }
+.loot { position: absolute; z-index: -1; left: -14%; top: 34%; width: 66%; aspect-ratio: 212 / 146; transform: scaleX(-1) rotate(38deg); }
 .cat b { position: relative; display: block; width: fit-content; max-width: 100%; margin: 1px auto 0; padding: 0 6px; border-radius: 7px; background: #fff; font-size: 13px; line-height: 1.4; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cat.me b { box-shadow: inset 0 0 0 2px var(--ink); }
 .cat .n, .cat .x { position: absolute; top: -3px; height: 23px; padding: 0 5px; border: 2px solid var(--ink); border-radius: 7px; font-size: 14px; line-height: 19px; font-weight: 700; }
@@ -321,6 +331,13 @@ input::placeholder { color: #767a8c; }
 .prank { position: absolute; left: 50%; top: 46%; width: max-content; max-width: calc(100% - 24px); text-align: center; animation: got 2s both; }
 .prank .face { width: 132px; margin: auto; animation: shake .16s .2s 8 alternate; }
 .prank p { position: relative; margin-top: 22px; padding: 3px 14px; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 700; }
+.revive { position: absolute; left: 50%; top: 44%; width: max-content; max-width: calc(100% - 24px); text-align: center; transform: translate(-50%, -50%); animation: fade 2.7s both; }
+.revive .blow { position: relative; width: 132px; margin: 0 auto 26px; }
+.revive .damp { animation: shake .1s 12 alternate, gone .01s 1.2s forwards; }
+.revive .fluffy { position: absolute; inset: 0; opacity: 0; animation: hop .5s 1.22s forwards; }
+.blower { position: absolute; left: 92%; top: -34%; width: 78%; aspect-ratio: 112 / 140; transform-origin: 60% 80%; animation: shake .3s 4 alternate, gone .2s 1.25s forwards; }
+.revive p { display: table; margin: auto; padding: 3px 14px; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 700; }
+.revive h2 { margin-top: 6px; padding: 2px 16px; border: 3px solid var(--ink); border-radius: 14px; background: #fff; font-size: 30px; opacity: 0; animation: slam .3s 1.25s forwards; }
 @keyframes shake { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 .bubble { position: absolute; padding: 3px 13px; border: 2.5px solid var(--ink); border-radius: 14px; background: #fff; font: 400 20px/1.35 var(--shown); white-space: nowrap; animation: pop 2.4s both; }
 .said { max-width: min(230px, 62vw); padding: 5px 12px; font: 600 15px/1.35 Anuphan, 'Noto Sans Thai', sans-serif; white-space: normal; overflow-wrap: anywhere; animation-duration: 4.2s; }
@@ -343,6 +360,10 @@ input::placeholder { color: #767a8c; }
 @keyframes pour { 0% { transform: translate(40%, -40%); } 45%, 70% { transform: rotate(-8deg); } 85%, 100% { transform: rotate(-52deg); } }
 .saved .pour { animation-name: missed; }
 @keyframes missed { 0% { transform: translate(40%, -40%); } 45%, 75% { transform: rotate(-8deg); } 100% { transform: translate(120%, -120%) rotate(40deg); } }
+/* ซุกไว้หลังหัว ไม่บังหน้าแมว */
+.kept .victim { isolation: isolate; }
+.kept .pour { animation-name: tucked; }
+@keyframes tucked { 0% { transform: translate(40%, -40%); } 45%, 72% { z-index: 1; transform: rotate(-8deg); } 73% { z-index: -1; } 100% { z-index: -1; transform: translate(-6%, 92%) rotate(12deg); } }
 @keyframes flood { to { transform: none; } }
 @keyframes slam { from { transform: scale(1.5); } to { opacity: 1; transform: none; } }
 @keyframes hop { 0% { opacity: 1; } 45% { opacity: 1; transform: translateY(-26%); } 100% { opacity: 1; } }
@@ -354,6 +375,7 @@ input::placeholder { color: #767a8c; }
   .splash .first { animation: gone .01s 1.2s forwards; }
   #water { transition: none; }
   .prank .face { animation: none; }
+  .revive .damp, .blower { animation: gone .01s 1.2s forwards; }
   .prank { animation: fade 2s both; transform: translate(-50%, -50%); }
   .flash { animation: fade 1.5s both; transform: translate(-50%, -50%); }
 }
