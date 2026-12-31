@@ -93,6 +93,7 @@ const KONJA = { ...BLACK, fur: '#2c2c3b' };
 // พื้นการ์ดแต่ละแบบ สีเดียวเต็มใบ จำได้จากหางตา
 export const CARD_COLOR = {
   bath: '#1f8fc4', escape: '#48b87c', ignore: '#e3202c', pass: '#ff8f3a', sleep: '#7c6bd6', peek: '#1fb3b0', bottom: '#b5d93a',
+  point: '#8fd3f4', arrange: '#d65fae', sneak: '#5a63ad',
   scratch: '#c58a4a', beg: '#ff7fa3', siam: '#f1d3a4', korat: '#b9c9da', manee: '#ffd94d', copper: '#eec3a0', konja: '#a9a4c9',
 };
 
@@ -116,6 +117,14 @@ const ART = {
     ${dipper('translate(74 72) rotate(14) scale(.74)')}
     <path d="M-14 116H64C90 116 90 162 64 162H-14Z" fill="#3a3a4c" ${line}/><path d="M62 130H74M62 146H74" stroke="#a5a5bd" stroke-width="4" stroke-linecap="round"/>
     <path d="M36 36H82M22 58H66M50 84H74" stroke="#fff" stroke-width="8" stroke-linecap="round"/>`,
+  point: `<circle cx="100" cy="88" r="76" fill="#e3202c" ${line}/><circle cx="100" cy="88" r="55" fill="#fff" ${line}/><circle cx="100" cy="88" r="34" fill="#e3202c" ${line}/><circle cx="100" cy="88" r="13" fill="#fff" ${line}/>
+    <path d="M176 214L128 118" stroke="${INK}" stroke-width="58" stroke-linecap="round"/><path d="M176 214L128 118" stroke="#f59a3c" stroke-width="48" stroke-linecap="round"/>
+    <path d="M121 118L107 92" stroke="${INK}" stroke-width="25" stroke-linecap="round"/><path d="M125 124L107 92" stroke="#f59a3c" stroke-width="15" stroke-linecap="round"/>
+    <path d="M124 140L116 126M143 131L135 117" ${thin}/>`,
+  arrange: `${small('arrange', KORAT, 'sleep', 26, 14, 0.74)}
+    <path d="M72 64C83 44 117 44 128 64C117 82 83 82 72 64Z" fill="#c9ec5c" ${line}/><ellipse cx="100" cy="63" rx="6.5" ry="13" fill="${INK}"/>
+    <path d="M100 30V12M56 34L42 20M144 34L158 20" stroke="#ffcf3f" stroke-width="9" stroke-linecap="round"/>
+    <g ${line}><rect x="18" y="152" width="46" height="66" rx="7" fill="#fff" transform="rotate(-9 41 185)"/><rect x="77" y="151" width="46" height="66" rx="7" fill="#e3202c"/><rect x="136" y="152" width="46" height="66" rx="7" fill="#fff" transform="rotate(9 159 185)"/></g>`,
   sleep: `<ellipse cx="100" cy="182" rx="88" ry="16" fill="#5a49b5"/>
     <path d="M18 160C14 112 56 92 106 94C158 96 188 122 182 164C178 188 24 190 18 160Z" fill="#9fb0c4" ${line}/>
     <path d="M176 142C196 176 150 192 104 180" stroke="${INK}" stroke-width="24" fill="none" stroke-linecap="round"/><path d="M176 142C196 176 150 192 104 180" stroke="#9fb0c4" stroke-width="14" fill="none" stroke-linecap="round"/>
@@ -135,6 +144,12 @@ const ART = {
     ${small('beg', { fur: '#ffffff', pat: 'cap', c: '#f0a04a', eye: '#8fd0ee' }, 'beg', 14, -4, 0.86)}
     ${paw('#fff', 'translate(82 164) rotate(10) scale(.62)')}${paw('#fff', 'translate(118 164) rotate(-10) scale(.62)')}
     <path d="M172 30C164 18 148 28 158 42L172 56L186 42C196 28 180 18 172 30Z" fill="#e3202c" ${line}/>`,
+  sneak: `<circle cx="160" cy="40" r="25" fill="#ffe27a" ${line}/><circle cx="171" cy="33" r="21" fill="#5a63ad"/>
+    ${small('sneak', KORAT, 'smug', 4, 24, 0.8)}
+    <path d="M37 98C54 90 74 96 84 104C94 96 114 90 131 98C130 124 114 134 98 126C90 121 78 121 70 126C54 134 38 124 37 98Z" fill="${INK}"/>
+    <path d="M50 108H74C72 121 52 121 50 108ZM94 108H118C116 121 96 121 94 108Z" fill="#c9ec5c"/><circle cx="66" cy="112" r="4.5" fill="${INK}"/><circle cx="110" cy="112" r="4.5" fill="${INK}"/>
+    <g transform="rotate(12 156 144)"><rect x="126" y="102" width="58" height="82" rx="8" fill="#e3202c" ${line}/><circle cx="155" cy="143" r="19" fill="#fff"/></g>
+    ${paw('#9fb0c4', 'translate(140 176) rotate(14) scale(.72)')}`,
   siam: small('siam', SIAM, 'ok', 0, 4, 1),
   korat: small('korat', KORAT, 'smug', 0, 4, 1),
   manee: small('manee', MANEE, 'ok', 0, 4, 1),

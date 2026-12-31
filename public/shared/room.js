@@ -5,7 +5,7 @@ import { Game, RuleError, secureRandom } from './engine.js';
 import { BOT_NAMES, decide, wantsNope } from './bots.js';
 
 const SEC = 1000;
-const PHASE_MS = { pending: 4 * SEC, splash: 3.2 * SEC, favor: 25 * SEC, hide: 25 * SEC };
+const PHASE_MS = { pending: 4 * SEC, splash: 3.2 * SEC, favor: 25 * SEC, hide: 25 * SEC, sneak: 25 * SEC, arrange: 25 * SEC };
 const OFFLINE_ACTOR_MS = 8 * SEC; // คนที่หลุดไปได้เวลาแค่นี้ เพื่อนจะได้ไม่ต้องรอนาน
 const RETURN_MS = 12 * SEC; // กลับมาทันตอนเป็นตาตัวเอง ได้เวลาอย่างน้อยเท่านี้
 const SEEN_TIMEOUT = 75 * SEC;
@@ -245,6 +245,10 @@ function act(room, id, msg) {
       return game.give(id, msg.card);
     case 'hide':
       return game.hide(id, msg.pos);
+    case 'rob':
+      return game.rob(id, msg.i);
+    case 'arrange':
+      return game.arrange(id, msg.order);
     default:
       throw new RuleError('ไม่รู้จักคำสั่งนี้');
   }
@@ -291,7 +295,7 @@ function settle(room, now) {
   if (!game) return;
   for (const ev of game.drainEvents()) {
     room.events.push(ev);
-    if (ev.t === 'peek' && room.roster[ev.by]?.bot) {
+    if ((ev.t === 'peek' || ev.t === 'arrange') && room.roster[ev.by]?.bot) {
       bots.memo[ev.by] = { rev: game.deckRev, top: ev.only[ev.by].cards[0] };
     }
     if (ev.t === 'win') {

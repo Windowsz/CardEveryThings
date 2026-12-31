@@ -41,8 +41,8 @@ let screen = null;
 let busy = false;
 let feed = [];
 let deadline = 0;
-let sheet = null; // { html, onClose }
-const ui = { sel: null, aim: null, hidePos: 0, five: null };
+let sheet = null; // { phase } = ปิดเองเมื่อพ้นช่วงนั้นของเทิร์นเรา
+const ui = { sel: null, aim: null, hidePos: 0, five: null, order: [] };
 
 const me = () => S.game?.players.find((p) => p.id === S.you);
 const who = (id) => S.roster[id] ?? S.members.find((m) => m.id === id) ?? { name: 'แมวลึกลับ', avatar: 0 };
@@ -211,13 +211,15 @@ function update(next) {
     if (g.phase !== 'play' || g.turn !== S.you) ui.aim = null;
     if (ui.sel && !g.hand.includes(ui.sel)) ui.sel = null;
     if (g.phase === 'hide' && prev?.game?.phase !== 'hide') ui.hidePos = Math.floor(g.deck / 2);
-    if (sheet?.turnOnly && (g.phase !== 'play' || g.turn !== S.you)) closeSheet(true);
+    if (sheet?.phase && (g.phase !== sheet.phase || g.turn !== S.you)) closeSheet(true);
+    if (g.top) ui.order = g.top.map((_, i) => i);
   }
   show(g ? 'game' : 'lobby');
   if (g) setWater(g.phase === 'over' ? 0.12 : 0.1 + 0.72 * (g.baths / Math.max(1, g.deck)));
   else setWater(0.16);
   render();
   for (const ev of S.events) react(ev);
+  if (g && prev?.game?.stamp !== g.stamp) openTask();
 
   // ต้องเตือนเฉพาะตอนที่เกมเพิ่งหันมารอเรา
   const waitingFor = (game) => (game?.phase === 'favor' ? game.favor.target : game?.phase === 'over' ? null : game?.turn);
@@ -236,6 +238,8 @@ function playText({ kind, cards, to, want }) {
   if (kind === 'triple') return `ใช้ตอง${cardName(c)} ขอ${cardName(want)}จาก${sp(to)}`;
   if (kind === 'five') return `ใช้ชุด 5 แบบ เก็บ${cardName(want)}จากกองทิ้ง`;
   if (kind === 'beg') return `อ้อนขอการ์ดจาก${sp(to)}`;
+  if (kind === 'sneak') return `ย่องเบาไปหา${sp(to)}`;
+  if (kind === 'point') return `ชี้เป้าไปที่${sp(to)}`;
   return `เล่น${cardName(kind)}`;
 }
 // เว้นวรรคให้ชื่อคน แต่คำว่า "คุณ" เขียนติดกันได้
@@ -274,8 +278,8 @@ function react(ev) {
       say(`การ์ดของ${sp(ev.by)}ไม่มีผล`);
       break;
     case 'pass':
-      say(`${by}โบ้ยให้${sp(ev.to)}เล่น ${ev.turns} เทิร์น`);
-      if (ev.to === S.you) toast(`${by}โบ้ยใส่คุณ ต้องเล่น ${ev.turns} เทิร์น`);
+      say(`${by}${ev.kind === 'point' ? 'ชี้เป้า' : 'โบ้ย'}ให้${sp(ev.to)}เล่น ${ev.turns} เทิร์น`);
+      if (ev.to === S.you) toast(`${by}${ev.kind === 'point' ? 'ชี้เป้ามาที่คุณ' : 'โบ้ยใส่คุณ'} ต้องเล่น ${ev.turns} เทิร์น`);
       break;
     case 'sleep':
       say(`${by}แกล้งหลับ ไม่ต้องจั่ว`);
@@ -283,6 +287,9 @@ function react(ev) {
     case 'peek':
       say(`${by}แอบส่องกองจั่ว`);
       if (ev.cards) openSheet(peekHtml(ev.cards));
+      break;
+    case 'arrange':
+      say(`${by}เรียงการ์ดบนกองใหม่แล้ว`);
       break;
     case 'scratch':
       say(`${by}ตะกุยกองจั่วจนเละ`);
@@ -383,8 +390,9 @@ function renderTimer() {
   const key = ticking ? `${g.stamp}:${Math.round(deadline / 1500)}` : 'none';
   if (key === timerKey && $('#timer').firstChild) return;
   timerKey = key;
-  $('#timer').innerHTML = ticking ? `<i style="--from:${left / total};animation-duration:${Math.round(left)}ms"></i>` : '';
+  $('#timer').innerHTML = ticking ? fuse(left, total) : '';
 }
+const fuse = (left, total) => `<i style="--from:${left / total};animation-duration:${Math.round(left)}ms"></i>`;
 
 function catsHtml() {
   const g = S.game;
@@ -393,9 +401,9 @@ function catsHtml() {
     const { name, avatar } = who(p.id);
     const seat = S.members.find((m) => m.id === p.id);
     const turn = g.phase !== 'over' && g.turn === p.id;
-    const canAim = ui.aim && p.alive && p.id !== S.you && p.count > 0;
+    const canAim = ui.aim && canTarget(p, ui.aim);
     const cls = ['cat', turn && 'turn', !p.alive && 'out', p.id === S.you && 'me', ui.aim && !canAim && 'dim', canAim && 'aim',
-      g.pending?.target === p.id && 'hit', g.favor?.target === p.id && 'hit', p.alive && !seat?.online && 'away'].filter(Boolean).join(' ');
+      g.pending?.target === p.id && 'hit', (g.favor ?? g.sneak)?.target === p.id && 'hit', p.alive && !seat?.online && 'away'].filter(Boolean).join(' ');
     const inner = `<span class="ring">${catFace(avatar, !p.alive)}</span><b>${esc(name)}</b>${
       p.alive ? `<span class="n" aria-label="${p.count} ใบ">${p.count}</span>` : ''}${turn && g.turnsLeft > 1 ? `<span class="x" aria-label="เหลือ ${g.turnsLeft} เทิร์น">×${g.turnsLeft}</span>` : ''}`;
     return `<li data-id="${p.id}">${canAim
@@ -456,6 +464,17 @@ function panelHtml() {
       : box(`${sub(by)}อ้อนขอการ์ดคุณ`, 'แตะเลือกการ์ดที่จะให้ 1 ใบ');
   }
 
+  if (g.phase === 'sneak') {
+    const { by, target } = g.sneak;
+    if (mine) return box('ย่องเบาสำเร็จ', `เลือกการ์ดจากมือ ${name(target)} 1 ใบ`, btn('task', 'เลือกการ์ด', { cls: 'main' }));
+    return box(`${sub(by)}กำลังเลือกหยิบการ์ดจากมือ${esc(sp(target))}`, 'การ์ดคว่ำอยู่ ไม่มีใครรู้ว่าจะได้ใบไหน');
+  }
+
+  if (g.phase === 'arrange') {
+    if (mine) return box('ตาทิพย์เปิดแล้ว', 'เรียงการ์ด 3 ใบบนสุดได้ตามใจ', btn('task', 'เรียงการ์ด', { cls: 'main' }));
+    return box(`${name(g.turn)} กำลังเรียงการ์ดบนกองใหม่`, 'ใบต่อไปอาจไม่ใช่ใบเดิมแล้ว');
+  }
+
   if (g.phase === 'hide') {
     if (!mine) return box(`${name(g.turn)} กำลังเอาขันไปซ่อนในกอง`, 'ไม่มีใครรู้ว่าซ่อนไว้ตรงไหน');
     const quick = [[0, 'บนสุด'], [1, 'ใบที่ 2'], [g.deck, 'ล่างสุด']].filter(([p], i, all) => p <= g.deck && all.findIndex(([q]) => q === p) === i);
@@ -468,7 +487,7 @@ function panelHtml() {
   if (!my) return box(`ตาของ ${name(g.turn)}`, 'เกมเริ่มไปแล้ว รอบหน้าคุณได้เล่นแน่นอน');
   if (!my.alive) return box(`ตาของ ${name(g.turn)}`, 'คุณเปียกแล้ว ดูเพื่อนเล่นต่อ หรือส่งเสียงแซวได้');
 
-  if (ui.aim) return box(`แตะเลือกเพื่อนที่จะ${ui.aim.n === 1 ? 'อ้อน' : 'เอาการ์ด'}`, '', btn('cancel', 'ยกเลิก'));
+  if (ui.aim) return box(`แตะเลือกเพื่อนที่จะ${ui.aim.n > 1 ? 'เอาการ์ด' : { beg: 'อ้อน', sneak: 'ย่องไปหา', point: 'ให้เล่นแทน' }[ui.aim.card]}`, '', btn('cancel', 'ยกเลิก'));
 
   if (ui.sel) {
     const t = ui.sel;
@@ -526,6 +545,26 @@ function closeSheet() {
 const peekHtml = (cards) => `<h2>ตาแมวเห็นว่า</h2><p>เรียงจากใบบนสุดของกอง มีแค่คุณที่เห็น</p>
   <div class="spread">${cards.map((c, i) => card(c, { note: i ? `ใบที่ ${i + 1}` : 'บนสุด' })).join('')}</div>${btn('close', 'จำได้แล้ว', { cls: 'main' })}`;
 
+/** ช่วงที่ต้องเลือกในหน้าต่าง: เปิดให้เอง ถ้าเผลอปิดกดเปิดใหม่จากแผงได้ */
+function openTask() {
+  const g = S.game;
+  if (g.turn !== S.you || !(g.phase === 'sneak' || g.phase === 'arrange')) return;
+  openSheet(g.phase === 'sneak' ? sneakHtml() : arrangeHtml(), { phase: g.phase });
+}
+const taskClock = () => `<div class="fuse">${fuse(Math.max(0, deadline - performance.now()), S.total)}</div>`;
+
+function sneakHtml() {
+  const { target } = S.game.sneak;
+  const { count } = S.game.players.find((p) => p.id === target);
+  return `<h2>การ์ดในมือ ${esc(nameOf(target))}</h2><p>แตะหยิบ 1 ใบ สับแล้ว เดาจากตำแหน่งไม่ได้</p>${taskClock()}
+    <div class="grid">${Array.from({ length: count }, (_, i) => `<button type="button" class="card facedown" data-do="rob" data-arg="${i}" aria-label="ใบที่ ${i + 1}"><svg aria-hidden="true"><use href="#dipper"/></svg></button>`).join('')}</div>`;
+}
+
+const arrangeHtml = () => `<h2>เรียงการ์ดบนกอง</h2><p>ใบซ้ายสุดจะถูกจั่วก่อน กดลูกศรเพื่อสลับที่</p>${taskClock()}
+  <div class="spread" id="order">${orderHtml()}</div>${btn('arrange', 'วางตามนี้', { cls: 'main' })}`;
+const orderHtml = () => ui.order.map((from, i) => `${i ? `<button type="button" class="swap" data-do="swap" data-arg="${i}" data-k="swap${i}" aria-label="สลับใบที่ ${i} กับใบที่ ${i + 1}">⇄</button>` : ''}${
+  `<div class="slot"><b>${i ? `ใบที่ ${i + 1}` : 'บนสุด'}</b>${card(S.game.top[from])}</div>`}`).join('');
+
 const wantHtml = () => `<h2>อยากได้การ์ดอะไร</h2><p>ถ้าเพื่อนมี เขาต้องให้ ถ้าไม่มีก็อด</p>
   <div class="grid">${HAND_TYPES.map((t) => card(t, { tag: 'button', attrs: `type="button" data-do="want" data-arg="${t}"` })).join('')}</div>${btn('close', 'ยกเลิก')}`;
 
@@ -543,7 +582,7 @@ function fiveHtml() {
 const helpHtml = () => `<h2>วิธีเล่น</h2>
   <ol><li>ถึงตาคุณ จะเล่นการ์ดกี่ใบก็ได้ หรือไม่เล่นเลยก็ได้</li><li>จบเทิร์นด้วยการจั่ว 1 ใบ</li><li>จั่วเจอขันแล้วไม่มีการ์ดหนีทัน โดนอาบน้ำ ตกรอบ</li><li>คนสุดท้ายที่ตัวแห้งชนะ</li></ol>
   <p>น้ำข้างหลังยิ่งสูง แปลว่าใบต่อไปยิ่งมีโอกาสเป็นขัน</p>
-  <dl>${['bath', 'escape', 'ignore', 'pass', 'sleep', 'peek', 'bottom', 'scratch', 'beg'].map((t) => `<div>${card(t)}<dt>${cardName(t)}</dt><dd>${CARDS[t].desc}</dd></div>`).join('')}</dl>
+  <dl>${['bath', 'escape', 'ignore', 'pass', 'point', 'sleep', 'peek', 'arrange', 'bottom', 'scratch', 'beg', 'sneak'].map((t) => `<div>${card(t)}<dt>${cardName(t)}</dt><dd>${CARDS[t].desc}</dd></div>`).join('')}</dl>
   <h3>ใช้การ์ดเหมือนกันหลายใบ</h3>
   <ul><li><b>2 ใบเหมือนกัน</b> สุ่มหยิบการ์ดจากมือเพื่อน 1 ใบ</li><li><b>3 ใบเหมือนกัน</b> ขอการ์ดที่ระบุชื่อ ถ้าเพื่อนมีต้องให้</li><li><b>5 ใบไม่ซ้ำแบบ</b> เก็บการ์ดใบไหนก็ได้จากกองทิ้ง</li></ul>
   ${btn('close', 'เข้าใจแล้ว', { cls: 'main' })}`;
@@ -593,10 +632,11 @@ function splash({ by, saved }) {
 // ---------- ปุ่มทั้งหมด ----------
 
 const act = (msg) => net.send({ type: 'act', stamp: S.game.stamp, ...msg });
-const aimable = () => S.game.players.some((p) => p.alive && p.id !== S.you && p.count > 0);
+// ชี้เป้าไม่ได้เอาการ์ด จึงเลือกคนที่หมดมือแล้วได้ด้วย
+const canTarget = (p, { card: c, n }) => p.alive && p.id !== S.you && (p.count > 0 || (n === 1 && c === 'point'));
 
 function startAim(aim) {
-  if (!aimable()) return toast('เพื่อนไม่มีการ์ดเหลือให้เอาแล้ว');
+  if (!S.game.players.some((p) => canTarget(p, aim))) return toast('เพื่อนไม่มีการ์ดเหลือให้เอาแล้ว');
   ui.aim = aim;
   render();
 }
@@ -672,8 +712,8 @@ const DO = {
     const move = { card: ui.sel, n: Number(n) };
     if (move.n === 3) {
       ui.aim = move;
-      openSheet(wantHtml(), { turnOnly: true });
-    } else if (move.n === 2 || move.card === 'beg') startAim(move);
+      openSheet(wantHtml(), { phase: 'play' });
+    } else if (move.n === 2 || CARDS[move.card].aim) startAim(move);
     else {
       act({ a: 'play', ...move });
       ui.sel = null;
@@ -690,17 +730,17 @@ const DO = {
   five() {
     const kinds = [...new Set(S.game.hand)];
     ui.five = { set: kinds.length === 5 ? kinds : [], ok: false };
-    openSheet(fiveHtml(), { turnOnly: true });
+    openSheet(fiveHtml(), { phase: 'play' });
   },
   fivepick(t) {
     const { set } = ui.five;
     if (set.includes(t)) ui.five.set = set.filter((x) => x !== t);
     else if (set.length < 5) set.push(t);
-    openSheet(fiveHtml(), { turnOnly: true });
+    openSheet(fiveHtml(), { phase: 'play' });
   },
   fiveok() {
     ui.five.ok = true;
-    openSheet(fiveHtml(), { turnOnly: true });
+    openSheet(fiveHtml(), { phase: 'play' });
   },
   fivewant(t) {
     act({ a: 'play', set: ui.five.set, want: t });
@@ -712,6 +752,20 @@ const DO = {
     $('#hidelabel').textContent = hideLabel();
   },
   hide: () => act({ a: 'hide', pos: ui.hidePos }),
+  task: () => openTask(),
+  rob(i) {
+    act({ a: 'rob', i: Number(i) });
+    closeSheet();
+  },
+  swap(i) {
+    const at = Number(i);
+    [ui.order[at - 1], ui.order[at]] = [ui.order[at], ui.order[at - 1]];
+    patch($('#order'), orderHtml());
+  },
+  arrange() {
+    act({ a: 'arrange', order: ui.order });
+    closeSheet();
+  },
 };
 
 document.addEventListener('click', (e) => {

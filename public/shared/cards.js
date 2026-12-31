@@ -2,7 +2,7 @@
 export const MAX_PLAYERS = 15;
 export const MIN_PLAYERS = 2;
 
-// perDeck = จำนวนใบต่อ 1 สำรับ (ใช้ 1 สำรับต่อผู้เล่น 5 คน)
+// perDeck = จำนวนใบต่อ 1 สำรับ (ใช้ 1 สำรับต่อผู้เล่น 5 คน), aim = ต้องเลือกเพื่อน 1 คน
 export const CARDS = {
   escape: {
     name: 'หนีทัน',
@@ -18,6 +18,12 @@ export const CARDS = {
     desc: 'จบเทิร์นโดยไม่ต้องจั่ว คนถัดไปต้องเล่นแทน 2 เทิร์น',
     perDeck: 4,
   },
+  point: {
+    name: 'ชี้เป้า',
+    desc: 'จบเทิร์นโดยไม่ต้องจั่ว แล้วเลือกเพื่อน 1 คนให้เล่นแทน 2 เทิร์น',
+    aim: true,
+    perDeck: 3,
+  },
   sleep: {
     name: 'แกล้งหลับ',
     desc: 'จบเทิร์นนี้โดยไม่ต้องจั่ว',
@@ -27,6 +33,11 @@ export const CARDS = {
     name: 'ตาแมว',
     desc: 'แอบส่องการ์ด 3 ใบบนสุดของกองจั่ว',
     perDeck: 5,
+  },
+  arrange: {
+    name: 'ตาทิพย์',
+    desc: 'ส่องการ์ด 3 ใบบนสุดของกองจั่ว แล้วเรียงลำดับใหม่ได้ตามใจ',
+    perDeck: 3,
   },
   bottom: {
     name: 'ล้วงใต้กอง',
@@ -41,7 +52,14 @@ export const CARDS = {
   beg: {
     name: 'อ้อน',
     desc: 'เลือกเพื่อน 1 คน เขาต้องเลือกการ์ดให้คุณ 1 ใบ',
+    aim: true,
     perDeck: 4,
+  },
+  sneak: {
+    name: 'ย่องเบา',
+    desc: 'เลือกหยิบการ์ดจากมือเพื่อน 1 ใบด้วยตัวเอง แต่การ์ดคว่ำอยู่ ไม่รู้ว่าใบไหนเป็นใบไหน',
+    aim: true,
+    perDeck: 3,
   },
   siam: { name: 'วิเชียรมาศ', cat: true, perDeck: 4 },
   korat: { name: 'สีสวาด', cat: true, perDeck: 4 },

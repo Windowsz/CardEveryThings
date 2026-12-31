@@ -7,7 +7,7 @@ export const BOT_NAMES = [
 ];
 
 // การ์ดที่บอทยอมเสียก่อน -> หวงที่สุด
-const VALUE = ['siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'beg', 'peek', 'pass', 'sleep', 'ignore', 'escape'];
+const VALUE = ['siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'beg', 'sneak', 'peek', 'arrange', 'pass', 'point', 'sleep', 'ignore', 'escape'];
 
 const pickFrom = (list, rand) => list[Math.floor(rand() * list.length)];
 
@@ -36,6 +36,16 @@ export function decide(view, id, memo, played, rand) {
     const pos = rand() < 0.4 ? 0 : Math.floor(rand() * (view.deck + 1));
     return { a: 'hide', pos };
   }
+  if (phase === 'sneak') {
+    return { a: 'rob', i: Math.floor(rand() * view.players.find((p) => p.id === view.sneak.target).count) };
+  }
+  if (phase === 'arrange') {
+    // ใบปลอดภัยไว้ให้ตัวเอง แล้วดันขันไปให้คนถัดไป
+    const at = view.top.map((_, i) => i);
+    const safe = at.filter((i) => view.top[i] !== 'bath');
+    const baths = at.filter((i) => view.top[i] === 'bath');
+    return { a: 'arrange', order: [...safe.slice(0, view.turnsLeft), ...baths, ...safe.slice(view.turnsLeft)] };
+  }
 
   const has = (c) => hand.includes(c);
   const count = (c) => hand.filter((x) => x === c).length;
@@ -43,15 +53,19 @@ export function decide(view, id, memo, played, rand) {
   const risk = known ? (known === 'bath' ? 1 : 0) : view.baths / view.deck;
   const scared = risk > (has('escape') ? 0.45 : 0.18);
 
+  const rivals = view.players.filter((p) => p.alive && p.id !== id);
+
   if (risk < 1 && risk > 0.12 && !known && has('peek')) return { a: 'play', card: 'peek', n: 1 };
   if (scared) {
+    if (has('arrange')) return { a: 'play', card: 'arrange', n: 1 };
+    if (has('point')) return { a: 'play', card: 'point', n: 1, target: pickFrom(rivals, rand).id };
     if (has('pass')) return { a: 'play', card: 'pass', n: 1 };
     if (has('sleep')) return { a: 'play', card: 'sleep', n: 1 };
     if (risk === 1 && has('bottom')) return { a: 'play', card: 'bottom', n: 1 };
     if (risk === 1 && has('scratch')) return { a: 'play', card: 'scratch', n: 1 };
   }
 
-  const others = view.players.filter((p) => p.alive && p.id !== id && p.count > 0);
+  const others = rivals.filter((p) => p.count > 0);
   if (others.length && played < 2 && rand() < 0.5) {
     const target = pickFrom(others, rand).id;
     const cats = [...new Set(hand)].filter((c) => CARDS[c].cat);
@@ -59,6 +73,7 @@ export function decide(view, id, memo, played, rand) {
     if (triple) return { a: 'play', card: triple, n: 3, target, want: 'escape' };
     const pair = cats.find((c) => count(c) >= 2);
     if (pair) return { a: 'play', card: pair, n: 2, target };
+    if (has('sneak')) return { a: 'play', card: 'sneak', n: 1, target };
     if (has('beg')) return { a: 'play', card: 'beg', n: 1, target };
   }
   return { a: 'draw' };

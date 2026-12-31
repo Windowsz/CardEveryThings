@@ -198,3 +198,96 @@ test('ล้วงใต้กองเจอขันก็โดนเหม�
   assert.ok(!g.alive.includes('b'));
   assert.equal(g.turn, 'c');
 });
+
+test('ชี้เป้า: เลือกได้ว่าใครเล่น 2 เทิร์น แล้วเกมวนต่อจากคนนั้น', () => {
+  const g = table({ a: ['point', 'point'], b: ['point'], c: [] }, ['siam', 'siam', 'siam', 'bath', 'bath']);
+  assert.throws(() => g.play('a', { card: 'point' }), RuleError);
+  assert.throws(() => g.play('a', { card: 'point', target: 'a' }), RuleError);
+  g.play('a', { card: 'point', target: 'c' }); // c หมดมือแล้วก็ยังโดนชี้ได้
+  g.tick();
+  assert.deepEqual([g.turn, g.turnsLeft], ['c', 2]);
+  g.draw('c');
+  g.draw('c');
+  assert.equal(g.turn, 'a');
+  g.play('a', { card: 'point', target: 'b' });
+  g.tick();
+  g.play('b', { card: 'point', target: 'a' });
+  g.tick();
+  assert.deepEqual([g.turn, g.turnsLeft], ['a', 4]);
+});
+
+test('ชี้เป้าใส่คนที่ออกจากเกมไปก่อนการ์ดมีผล: ตกไปที่คนถัดไปแทน', () => {
+  const g = table({ a: ['point'], b: ['siam'], c: ['siam'] }, ['siam', 'bath', 'bath']);
+  g.play('a', { card: 'point', target: 'c' });
+  g.forfeit('c');
+  g.tick();
+  assert.deepEqual([g.turn, g.turnsLeft], ['b', 2]);
+});
+
+test('ตาทิพย์: เห็นคนเดียว เรียงใหม่ได้ และหมดเวลาแล้วกองเหมือนเดิม', () => {
+  const g = table({ a: ['arrange', 'arrange'], b: [], c: [] }, ['bath', 'korat', 'siam', 'manee', 'bath']);
+  g.play('a', { card: 'arrange' });
+  g.tick();
+  assert.equal(g.actor(), 'a');
+  assert.deepEqual(g.view('a').top, ['bath', 'korat', 'siam']);
+  assert.equal(g.view('b').top, null);
+  for (const bad of [null, [0, 1], [0, 1, 1], [0, 1, 3], [0, 1, 2, 2], ['0', 1, 2]]) assert.throws(() => g.arrange('a', bad), RuleError);
+  assert.throws(() => g.arrange('b', [0, 1, 2]), RuleError);
+  g.arrange('a', [2, 0, 1]);
+  assert.deepEqual(g.deck, ['siam', 'bath', 'korat', 'manee', 'bath']);
+  assert.deepEqual([g.turn, g.phase], ['a', 'play']);
+  g.play('a', { card: 'arrange' });
+  g.tick();
+  g.tick();
+  assert.deepEqual([g.phase, ...g.deck], ['play', 'siam', 'bath', 'korat', 'manee', 'bath']);
+});
+
+test('ตาทิพย์: เพื่อนออกระหว่างเรียง ขันที่หายไปทำให้ต้องดูใหม่', () => {
+  const g = table({ a: ['arrange'], b: [], c: [] }, ['bath', 'bath']);
+  g.play('a', { card: 'arrange' });
+  g.tick();
+  const { stamp } = g;
+  g.forfeit('b');
+  assert.ok(g.stamp > stamp);
+  assert.deepEqual(g.view('a').top, ['bath']);
+  g.arrange('a', [0]);
+  assert.equal(g.phase, 'play');
+});
+
+test('ย่องเบา: หยิบใบที่เลือก แต่ไม่มีทางรู้ล่วงหน้าว่าเป็นใบไหน', () => {
+  const first = new Set();
+  for (let seed = 1; seed <= 40; seed++) {
+    const g = table({ a: ['sneak'], b: ['escape', 'copper', 'konja'], c: [] }, ['siam', 'bath', 'bath']);
+    g.rand = seeded(seed);
+    g.play('a', { card: 'sneak', target: 'b' });
+    g.tick();
+    assert.equal(g.actor(), 'a');
+    const seen = JSON.stringify([g.view('a'), g.view('c'), g.drainEvents()]);
+    for (const secret of ['escape', 'copper', 'konja']) assert.ok(!seen.includes(secret), secret);
+    for (const bad of [-1, 3, 0.5, '0', null]) assert.throws(() => g.rob('a', bad), RuleError);
+    assert.throws(() => g.rob('c', 0), RuleError);
+    const picked = g.hand('b')[0];
+    g.rob('a', 0);
+    assert.deepEqual(g.hand('a'), [picked]);
+    assert.equal(g.hand('b').length, 2);
+    assert.deepEqual([g.turn, g.phase], ['a', 'play']);
+    assert.deepEqual(g.drainEvents(), [{ t: 'steal', by: 'a', to: 'b', only: { a: { card: picked }, b: { card: picked } } }]);
+    first.add(picked);
+  }
+  assert.equal(first.size, 3, 'ตำแหน่งแรกต้องเป็นใบไหนก็ได้');
+});
+
+test('ย่องเบา: คนโดนหยิบออกกลางคัน หรือหมดเวลา เกมเดินต่อ', () => {
+  const start = () => {
+    const g = table({ a: ['sneak'], b: ['korat'], c: [] }, ['siam', 'bath', 'bath']);
+    g.play('a', { card: 'sneak', target: 'b' });
+    g.tick();
+    return g;
+  };
+  const gone = start();
+  gone.forfeit('b');
+  assert.deepEqual([gone.phase, gone.turn, gone.sneak], ['play', 'a', null]);
+  const slow = start();
+  slow.tick();
+  assert.deepEqual([slow.phase, slow.hand('a')], ['play', ['korat']]);
+});
