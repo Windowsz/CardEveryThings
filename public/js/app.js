@@ -27,6 +27,12 @@ function write(store, key, value) {
 const profile = { name: '', avatar: Math.floor(Math.random() * AVATARS), ...read('localStorage', 'me') };
 const linkCode = /^\d{5}$/.exec(new URLSearchParams(location.search).get('r') ?? '')?.[0] ?? null;
 
+function setUrl(url) {
+  try {
+    history.replaceState(null, '', url);
+  } catch {} // บางเบราว์เซอร์ในแอปแชตไม่ยอมให้เปลี่ยน ไม่กระทบการเล่น
+}
+
 // ---------- สถานะของหน้าจอ ----------
 
 let net = null;
@@ -172,14 +178,14 @@ function receive(msg) {
       if (!isLocal()) {
         write('sessionStorage', 'seat', msg);
         write('localStorage', 'seat', msg);
-        history.replaceState(null, '', `?r=${msg.code}`);
+        setUrl(`?r=${msg.code}`);
       }
       return;
     case 'state':
       return update(msg);
     case 'error':
       if (busy || msg.code === 'no-room' || msg.code === 'setup') {
-        if (msg.code === 'no-room') history.replaceState(null, '', location.pathname);
+        if (msg.code === 'no-room') setUrl(location.pathname);
         goHome(msg.code === 'setup' ? '' : msg.msg);
         if (msg.code === 'setup') openSheet(setupHtml());
         return;
@@ -611,7 +617,7 @@ const DO = {
   quit() {
     net.send({ type: 'leave' });
     write('localStorage', 'seat', null);
-    history.replaceState(null, '', location.pathname);
+    setUrl(location.pathname);
     goHome();
   },
   async copy() {
