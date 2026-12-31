@@ -62,6 +62,7 @@ const SOUNDS = {
   alarm: () => [tone(520, 0, 0.16, { type: 'square', gain: 0.06 }), tone(520, 0.24, 0.16, { type: 'square', gain: 0.06 })],
   splash: () => [noise(1.2, 0.9, 2600, 300), tone(300, 1.25, 0.5, { to: 70, gain: 0.2 })],
   safe: () => [tone(520, 1.2, 0.1), tone(780, 1.3, 0.1), tone(1040, 1.4, 0.24)],
+  shake: () => [0, 0.14, 0.28].map((at) => noise(at, 0.13, 2400, 700)),
   meow: () => [tone(620, 0, 0.12, { to: 940 }), tone(940, 0.12, 0.3, { to: 480 })],
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.13, 0.3)),
 };

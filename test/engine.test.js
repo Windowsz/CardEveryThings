@@ -291,3 +291,97 @@ test('ย่องเบา: คนโดนหยิบออกกลางค
   slow.tick();
   assert.deepEqual([slow.phase, slow.hand('a')], ['play', ['korat']]);
 });
+
+test('กลับหลังหัน: ไม่ต้องจั่ว เปลี่ยนทิศ และใช้ไปแค่ 1 เทิร์น', () => {
+  const g = table({ a: ['reverse'], b: ['reverse'], c: ['pass'] }, Array(9).fill('siam'));
+  g.play('a', { card: 'reverse' });
+  g.tick();
+  assert.deepEqual([g.turn, g.dir, g.deck.length], ['c', -1, 9]);
+  g.play('c', { card: 'pass' }); // โบ้ยไปตามทิศใหม่
+  g.tick();
+  assert.deepEqual([g.turn, g.turnsLeft], ['b', 2]);
+  g.play('b', { card: 'reverse' });
+  g.tick();
+  assert.deepEqual([g.turn, g.turnsLeft, g.dir], ['b', 1, 1]);
+  g.draw('b');
+  assert.equal(g.turn, 'c');
+});
+
+test('สลับมือ: แลกกันทั้งมือ ไม่บอกคนอื่นว่ามีอะไร และหมดมือก่อนก็ไม่แลก', () => {
+  const g = table({ a: ['trade', 'trade', 'siam'], b: ['escape', 'copper', 'ignore'], c: [] }, ['siam', 'bath', 'bath']);
+  assert.throws(() => g.play('a', { card: 'trade', target: 'c' }), RuleError);
+  g.play('a', { card: 'trade', target: 'b' });
+  g.tick();
+  assert.deepEqual([g.hand('a'), g.hand('b')], [['escape', 'copper', 'ignore'], ['trade', 'siam']]);
+  assert.equal(g.turn, 'a');
+  assert.deepEqual(g.drainEvents().at(-1), { t: 'trade', by: 'a', to: 'b', only: null });
+  const h = table({ a: ['trade', 'siam'], b: ['ignore'], c: ['ignore'] }, ['siam', 'bath', 'bath']);
+  h.play('a', { card: 'trade', target: 'b' });
+  h.nope('b');
+  h.nope('c');
+  h.tick(); // เมินซ้อนเมิน การ์ดมีผล แต่ b ไม่เหลืออะไรให้แลกแล้ว
+  assert.deepEqual([h.hand('a'), h.hand('b')], [['siam'], []]);
+});
+
+/** a เปียกแล้ว ตอนนี้เป็นตา b */
+function wetTable(hands, deck) {
+  const g = table({ a: [], ...hands }, ['bath', ...deck]);
+  g.draw('a');
+  g.tick();
+  assert.deepEqual([g.turn, g.out], ['b', ['a']]);
+  g.drainEvents();
+  return g;
+}
+
+test('แมวเปียกสะบัดน้ำใส่เพื่อน: มีผลตอนเปลี่ยนตา ทำการ์ดหล่น 1 ใบ ใช้ได้ครั้งเดียว', () => {
+  const g = wetTable({ b: ['siam'], c: ['korat', 'manee'] }, ['copper', 'copper', 'copper', 'bath']);
+  assert.throws(() => g.prank('b'), RuleError);
+  assert.throws(() => g.prank('a', 'a'), RuleError);
+  assert.deepEqual([g.view('a').prank, g.view('b').prank], ['ready', null]);
+  const { stamp } = g;
+  g.prank('a', 'c');
+  assert.equal(g.stamp, stamp, 'ไม่ขัดคนที่กำลังเล่น');
+  assert.equal(g.view('a').prank, 'queued');
+  assert.throws(() => g.prank('a', 'c'), RuleError);
+  assert.equal(g.hand('c').length, 2);
+  g.draw('b');
+  assert.equal(g.hand('c').length, 1);
+  const ev = g.drainEvents().find((e) => e.t === 'prank');
+  assert.deepEqual([ev.by, ev.to, g.discard.at(-1)], ['a', 'c', ev.card]);
+  assert.equal(g.view('a').prank, 'used');
+  assert.throws(() => g.prank('a'), RuleError);
+});
+
+test('แมวเปียกสะบัดน้ำใส่กอง: สับใหม่ ความลับที่ส่องไว้ใช้ไม่ได้แล้ว', () => {
+  const g = wetTable({ b: [], c: [] }, ['siam', 'korat', 'manee', 'copper', 'konja', 'bath']);
+  const { deckRev } = g;
+  g.prank('a');
+  g.draw('b');
+  assert.deepEqual([...g.deck].sort(), ['bath', 'copper', 'konja', 'korat', 'manee']);
+  assert.ok(g.deckRev > deckRev + 1);
+});
+
+test('แมวเปียกแกล้งได้ตาละ 1 ตัว และได้สิทธิ์คืนถ้าเป้าหมายไม่อยู่แล้ว', () => {
+  const g = new Game(['a', 'b', 'c', 'd', 'e'], { rand: seeded(3) });
+  Object.assign(g, { order: ['a', 'b', 'c', 'd', 'e'], turn: 'c', alive: ['c', 'd', 'e'], out: ['a', 'b'], events: [],
+    hands: { a: [], b: [], c: ['siam'], d: ['siam', 'korat', 'manee'], e: ['siam'] }, deck: ['copper', 'copper', 'copper', 'bath', 'bath'] });
+  g.prank('a', 'd');
+  g.prank('b', 'd');
+  g.draw('c');
+  assert.equal(g.hand('d').length, 2);
+  assert.deepEqual([g.view('a').prank, g.view('b').prank], ['used', 'queued']);
+  g.forfeit('d');
+  assert.deepEqual([g.turn, g.view('b').prank], ['e', 'ready']);
+  assert.ok(g.drainEvents().some((e) => e.t === 'missed' && e.by === 'b'));
+});
+
+test('เกมที่เริ่มไว้ก่อนอัปเดตเล่นต่อได้', () => {
+  const data = JSON.parse(JSON.stringify(new Game(ids(4), { rand: seeded(2) })));
+  for (const key of ['dir', 'pranks', 'pranked', 'sneak']) delete data[key];
+  const g = Game.from(data, seeded(4));
+  while (g.phase !== 'over') {
+    for (const id of g.out) if (g.prankState(id) === 'ready') g.prank(id);
+    g.tick();
+  }
+  assert.equal(g.out.length, 3);
+});

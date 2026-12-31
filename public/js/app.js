@@ -208,12 +208,13 @@ function update(next) {
   const g = S.game;
   deadline = performance.now() + S.left;
   if (g && (!prev?.game || prev.game.stamp !== g.stamp)) {
-    if (g.phase !== 'play' || g.turn !== S.you) ui.aim = null;
+    if (!ui.aim?.prank && (g.phase !== 'play' || g.turn !== S.you)) ui.aim = null;
     if (ui.sel && !g.hand.includes(ui.sel)) ui.sel = null;
     if (g.phase === 'hide' && prev?.game?.phase !== 'hide') ui.hidePos = Math.floor(g.deck / 2);
     if (sheet?.phase && (g.phase !== sheet.phase || g.turn !== S.you)) closeSheet(true);
     if (g.top) ui.order = g.top.map((_, i) => i);
   }
+  if (ui.aim?.prank && g?.prank !== 'ready') ui.aim = null;
   show(g ? 'game' : 'lobby');
   if (g) setWater(g.phase === 'over' ? 0.12 : 0.1 + 0.72 * (g.baths / Math.max(1, g.deck)));
   else setWater(0.16);
@@ -239,6 +240,7 @@ function playText({ kind, cards, to, want }) {
   if (kind === 'five') return `ใช้ชุด 5 แบบ เก็บ${cardName(want)}จากกองทิ้ง`;
   if (kind === 'beg') return `อ้อนขอการ์ดจาก${sp(to)}`;
   if (kind === 'sneak') return `ย่องเบาไปหา${sp(to)}`;
+  if (kind === 'trade') return `ขอสลับมือกับ${sp(to)}`;
   if (kind === 'point') return `ชี้เป้าไปที่${sp(to)}`;
   return `เล่น${cardName(kind)}`;
 }
@@ -283,6 +285,21 @@ function react(ev) {
       break;
     case 'sleep':
       say(`${by}แกล้งหลับ ไม่ต้องจั่ว`);
+      break;
+    case 'reverse':
+      say(`${by}กลับหลังหัน วงเล่นย้อนทางแล้ว`);
+      break;
+    case 'trade':
+      say(`${by}สลับการ์ดทั้งมือกับ${sp(ev.to)}`);
+      if (mine) toast(`นี่คือการ์ดที่ได้จาก ${nameOf(ev.to)}`);
+      else if (ev.to === S.you) toast(`${by}สลับการ์ดทั้งมือกับคุณแล้ว`);
+      break;
+    case 'prank':
+      say(ev.to ? `${by}สะบัดน้ำใส่${sp(ev.to)}ทำ${cardName(ev.card)}หล่น` : `${by}สะบัดน้ำใส่กองจั่ว การ์ดสับใหม่หมด`);
+      prankFx(ev);
+      break;
+    case 'missed':
+      if (mine) toast(`${nameOf(ev.to)} ไม่มีการ์ดให้หล่นแล้ว เลือกแกล้งใหม่ได้`);
       break;
     case 'peek':
       say(`${by}แอบส่องกองจั่ว`);
@@ -397,7 +414,7 @@ const fuse = (left, total) => `<i style="--from:${left / total};animation-durati
 function catsHtml() {
   const g = S.game;
   const n = g.players.length;
-  return `<ul class="${n > 10 ? 'many' : n > 5 ? 'some' : ''}">${g.players.map((p) => {
+  return `<ul class="${n > 10 ? 'many' : n > 5 ? 'some' : ''} ${g.dir < 0 ? 'back-way' : ''}">${g.players.map((p) => {
     const { name, avatar } = who(p.id);
     const seat = S.members.find((m) => m.id === p.id);
     const turn = g.phase !== 'over' && g.turn === p.id;
@@ -485,9 +502,9 @@ function panelHtml() {
 
   const my = me();
   if (!my) return box(`ตาของ ${name(g.turn)}`, 'เกมเริ่มไปแล้ว รอบหน้าคุณได้เล่นแน่นอน');
-  if (!my.alive) return box(`ตาของ ${name(g.turn)}`, 'คุณเปียกแล้ว ดูเพื่อนเล่นต่อ หรือส่งเสียงแซวได้');
+  if (!my.alive) return box(`ตาของ ${name(g.turn)}`, g.prank === 'ready' ? 'คุณเปียกแล้ว แต่ยังแกล้งเพื่อนได้' : 'คุณเปียกแล้ว ดูเพื่อนเล่นต่อ หรือส่งเสียงแซวได้');
 
-  if (ui.aim) return box(`แตะเลือกเพื่อนที่จะ${ui.aim.n > 1 ? 'เอาการ์ด' : { beg: 'อ้อน', sneak: 'ย่องไปหา', point: 'ให้เล่นแทน' }[ui.aim.card]}`, '', btn('cancel', 'ยกเลิก'));
+  if (ui.aim) return box(`แตะเลือกเพื่อนที่จะ${ui.aim.n > 1 ? 'เอาการ์ด' : { beg: 'อ้อน', sneak: 'ย่องไปหา', point: 'ให้เล่นแทน', trade: 'สลับมือด้วย' }[ui.aim.card]}`, '', btn('cancel', 'ยกเลิก'));
 
   if (ui.sel) {
     const t = ui.sel;
@@ -508,7 +525,7 @@ function panelHtml() {
       btn('draw', 'จั่วการ์ด', { cls: 'main' }) + (kinds >= 5 && g.discard.length ? btn('five', 'ใช้ชุด 5 แบบ') : ''));
   }
   const alive = g.players.filter((p) => p.alive).map((p) => p.id);
-  const gap = (alive.indexOf(S.you) - alive.indexOf(g.turn) + alive.length) % alive.length;
+  const gap = ((alive.indexOf(S.you) - alive.indexOf(g.turn)) * (g.dir ?? 1) + alive.length) % alive.length;
   return box(`ตาของ ${name(g.turn)}${g.turnsLeft > 1 ? ` เหลือ ${g.turnsLeft} เทิร์น` : ''}`, gap === 1 ? 'คนต่อไปคือคุณ' : `อีก ${gap} คนจะถึงตาคุณ`);
 }
 
@@ -516,13 +533,28 @@ const hideLabel = () => (ui.hidePos === 0 ? (S.game.turnsLeft > 1 ? 'บนส�
 
 function handHtml() {
   const { hand } = S.game;
-  if (!me()?.alive) return '';
+  if (!me()?.alive) return ghostHtml();
   if (!hand.length) return '<p class="nohand">ไม่มีการ์ดในมือ</p>';
   return `<div class="cards">${[...new Set(hand)].map((t) =>
     card(t, {
       count: countOf(t), tag: 'button', cls: ui.sel === t ? 'on' : '',
       attrs: `type="button" data-do="sel" data-arg="${t}" data-k="sel${t}" aria-pressed="${ui.sel === t}" aria-label="${cardName(t)} ${countOf(t)} ใบ"`,
     })).join('')}</div>`;
+}
+
+/** แมวเปียก: ใช้ที่ว่างตรงการ์ดในมือ กดได้ตลอดไม่ว่าเกมอยู่ช่วงไหน */
+function ghostHtml() {
+  const box = (text, buttons = '') => `<div class="ghost"><p>${text}</p>${buttons && `<div class="row">${buttons}</div>`}</div>`;
+  if (ui.aim?.prank) return box('แตะแมวที่จะสะบัดน้ำใส่', btn('cancel', 'ยกเลิก'));
+  switch (S.game.prank) {
+    case 'ready':
+      return box('แกล้งเพื่อนได้ 1 ครั้ง สะบัดน้ำใส่อะไรดี', btn('shake', 'กองจั่ว ให้สับใหม่') + btn('soak', 'เพื่อน ให้การ์ดหล่น'));
+    case 'queued':
+      return box('ตัวเปียกพร้อมแล้ว รอเปลี่ยนตาจะสะบัดทันที');
+    case 'used':
+      return box('แกล้งไปแล้ว นั่งลุ้นว่าใครเปียกคนต่อไป');
+  }
+  return '';
 }
 
 // ---------- หน้าต่างซ้อน ----------
@@ -582,9 +614,11 @@ function fiveHtml() {
 const helpHtml = () => `<h2>วิธีเล่น</h2>
   <ol><li>ถึงตาคุณ จะเล่นการ์ดกี่ใบก็ได้ หรือไม่เล่นเลยก็ได้</li><li>จบเทิร์นด้วยการจั่ว 1 ใบ</li><li>จั่วเจอขันแล้วไม่มีการ์ดหนีทัน โดนอาบน้ำ ตกรอบ</li><li>คนสุดท้ายที่ตัวแห้งชนะ</li></ol>
   <p>น้ำข้างหลังยิ่งสูง แปลว่าใบต่อไปยิ่งมีโอกาสเป็นขัน</p>
-  <dl>${['bath', 'escape', 'ignore', 'pass', 'point', 'sleep', 'peek', 'arrange', 'bottom', 'scratch', 'beg', 'sneak'].map((t) => `<div>${card(t)}<dt>${cardName(t)}</dt><dd>${CARDS[t].desc}</dd></div>`).join('')}</dl>
+  <dl>${['bath', 'escape', 'ignore', 'pass', 'point', 'sleep', 'reverse', 'peek', 'arrange', 'bottom', 'scratch', 'beg', 'sneak', 'trade'].map((t) => `<div>${card(t)}<dt>${cardName(t)}</dt><dd>${CARDS[t].desc}</dd></div>`).join('')}</dl>
   <h3>ใช้การ์ดเหมือนกันหลายใบ</h3>
   <ul><li><b>2 ใบเหมือนกัน</b> สุ่มหยิบการ์ดจากมือเพื่อน 1 ใบ</li><li><b>3 ใบเหมือนกัน</b> ขอการ์ดที่ระบุชื่อ ถ้าเพื่อนมีต้องให้</li><li><b>5 ใบไม่ซ้ำแบบ</b> เก็บการ์ดใบไหนก็ได้จากกองทิ้ง</li></ul>
+  <h3>เปียกแล้วยังแกล้งได้</h3>
+  <p>คนตกรอบสะบัดน้ำได้คนละ 1 ครั้ง ใส่กองจั่วให้สับใหม่ หรือใส่เพื่อนให้การ์ดหล่น 1 ใบ มีผลตอนเปลี่ยนตา</p>
   ${btn('close', 'เข้าใจแล้ว', { cls: 'main' })}`;
 
 const setupHtml = () => `<h2>เว็บนี้ยังไม่ได้ต่อ Redis</h2><p>ห้องออนไลน์ต้องมีที่เก็บสถานะเกมก่อน ถ้าคุณเป็นเจ้าของเว็บ ทำครั้งเดียวจบ</p>
@@ -605,6 +639,17 @@ function fx(html, ms) {
 function flash(type, caption) {
   $('#fx .flash')?.remove();
   fx(`<div class="flash"><p>${esc(caption)}</p>${card(type)}</div>`, 1500);
+}
+
+function prankFx({ by, to, card: lost }) {
+  const { avatar } = who(by);
+  const text = to ? `${subject(by)}ทำ${cardName(lost)}ของ${sp(to)}หล่น` : `${subject(by)}สะบัดน้ำใส่กองจั่ว`;
+  // ให้คนที่เพิ่งได้การ์ดเห็นการ์ดตัวเองก่อน
+  setTimeout(() => {
+    if (screen !== 'game') return;
+    fx(`<div class="prank">${catFace(avatar, true)}<p>${esc(text)}</p></div>`, 2000);
+    sfx.play('shake');
+  }, $('#fx .flash') ? 1400 : 0);
 }
 
 function bubble(id, text) {
@@ -723,8 +768,11 @@ const DO = {
     closeSheet();
     startAim({ card: ui.sel, n: 3, want: t });
   },
+  shake: () => act({ a: 'prank' }),
+  soak: () => startAim({ prank: true }),
   aim(id) {
-    act({ a: 'play', ...ui.aim, target: id });
+    if (ui.aim.prank) act({ a: 'prank', target: id });
+    else act({ a: 'play', ...ui.aim, target: id });
     ui.sel = ui.aim = null;
   },
   five() {

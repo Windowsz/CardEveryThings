@@ -2,7 +2,7 @@
 // ทุกฟังก์ชันรับ now เข้ามา เพื่อให้เครื่องไหนก็เดินเกมต่อจากเครื่องอื่นได้
 import { EMOTES, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS } from './cards.js';
 import { Game, RuleError, secureRandom } from './engine.js';
-import { BOT_NAMES, decide, wantsNope } from './bots.js';
+import { BOT_NAMES, decide, prankTarget, wantsNope } from './bots.js';
 
 const SEC = 1000;
 const PHASE_MS = { pending: 4 * SEC, splash: 3.2 * SEC, favor: 25 * SEC, hide: 25 * SEC, sneak: 25 * SEC, arrange: 25 * SEC };
@@ -11,6 +11,7 @@ const RETURN_MS = 12 * SEC; // กลับมาทันตอนเป็น�
 const SEEN_TIMEOUT = 75 * SEC;
 const HOST_AWAY = 60 * SEC;
 const LOBBY_AWAY = 5 * 60 * SEC;
+const BOT_PRANK = 0.15; // โอกาสต่อเทิร์นที่บอทเปียกจะลุกมาแกล้ง
 
 const uid = () => globalThis.crypto.randomUUID().replaceAll('-', '');
 
@@ -230,6 +231,8 @@ export function command(room, id, msg, now) {
 function act(room, id, msg) {
   const { game } = room;
   if (!inGame(room)) throw new RuleError('เกมยังไม่เริ่ม');
+  // แมวเปียกกดได้ทุกจังหวะ มีผลตอนเปลี่ยนตา จึงไม่ต้องเช็กว่าเกมเดินไปถึงไหน
+  if (msg.a === 'prank') return game.prank(id, msg.target ?? null);
   // กดสองครั้งติดกัน หรือกดพร้อมเพื่อน: สิ่งที่เห็นบนจอเก่าไปแล้ว ไม่ควรมีผล
   if (msg.stamp !== game.stamp) {
     throw new RuleError(msg.a === 'nope' ? 'ช้าไปนิด มีคนกดไปก่อนแล้ว' : 'เกมเดินไปแล้ว ลองดูใหม่อีกที');
@@ -280,9 +283,10 @@ export function step(room, now) {
   return true;
 }
 
-function runBot(room, { id, nope }) {
+function runBot(room, { id, nope, prank }) {
   const { game, bots } = room;
   if (nope) return game.nope(id);
+  if (prank) return game.prank(id, prankTarget(game.view(id), secureRandom));
   if (game.actor() !== id) return;
   const mv = decide(game.view(id), id, bots.memo[id], bots.played[id] ?? 0, secureRandom);
   bots.played[id] = mv.a === 'play' ? (bots.played[id] ?? 0) + 1 : 0;
@@ -328,7 +332,12 @@ function planBots(room, now) {
       .map((id) => ({ id, nope: true, at: wait(1000, 1800) }));
   }
   const actor = game.actor();
-  return actor && roster[actor]?.bot ? [{ id: actor, at: wait(1100, 1100) }] : [];
+  const plan = actor && roster[actor]?.bot ? [{ id: actor, at: wait(1100, 1100) }] : [];
+  if (game.phase === 'play') {
+    const wet = game.out.filter((id) => roster[id]?.bot && game.prankState(id) === 'ready');
+    for (const id of wet) if (secureRandom() < BOT_PRANK) plan.push({ id, prank: true, at: wait(300, 700) });
+  }
+  return plan;
 }
 
 /** ข้อความสถานะทั้งหมดที่ส่งให้ผู้เล่นคนหนึ่ง ไม่มี token หรือไพ่คนอื่นหลุดไป */

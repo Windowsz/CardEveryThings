@@ -131,6 +131,12 @@ input::placeholder { color: #767a8c; }
 .cat .x { position: absolute; top: 0; right: calc(50% + 7px); min-width: 26px; height: 24px; padding: 0 5px; border-radius: 7px; background: var(--red); border: 2px solid var(--ink); color: #fff; font-weight: 700; font-size: 14px; line-height: 20px; }
 .cat.turn .ring { background: var(--soap); box-shadow: 0 0 0 3px var(--ink); }
 .cat.turn b { background: var(--ink); color: #fff; border-radius: 7px; text-decoration: none; margin-top: 5px; }
+.cat.turn::after { content: ''; position: absolute; top: 27px; left: calc(50% + 34px); border: solid transparent; border-width: 8px 0 8px 11px; border-left-color: var(--ink); }
+.some .cat.turn::after { top: 26px; left: calc(50% + 31px); }
+.many .cat.turn::after { top: 25px; left: calc(50% + 24px); }
+.back-way .cat.turn::after { left: auto; right: calc(50% + 34px); transform: scaleX(-1); }
+.back-way.some .cat.turn::after { right: calc(50% + 31px); }
+.back-way.many .cat.turn::after { right: calc(50% + 24px); }
 .cat.hit .ring { background: var(--red); box-shadow: 0 0 0 3px var(--ink); }
 .cat.out { opacity: .55; }
 .cat.out .face { filter: saturate(.35); }
@@ -187,6 +193,8 @@ input::placeholder { color: #767a8c; }
 .cards .card { flex: none; scroll-snap-align: center; transition: transform .16s; }
 .cards .card.on, .grid .card.on { box-shadow: 0 0 0 5px var(--soap), 0 0 0 7.5px var(--ink); }
 .cards .card.on { transform: translateY(-8px); }
+.ghost { display: grid; gap: 10px; justify-items: center; padding: 20px 12px calc(12px + var(--safe-b)); text-align: center; }
+.ghost p { padding: 2px 12px; border-radius: 10px; background: #fff; font-weight: 600; }
 .nohand { display: table; margin: 40px auto; padding: 2px 12px; border-radius: 10px; background: #fff; }
 
 @media (min-width: 820px) and (min-height: 700px) {
@@ -196,6 +204,10 @@ input::placeholder { color: #767a8c; }
   .many .cat .ring { width: 66px; }
   .cat .n { left: calc(50% + 18px); }
   .cat .x { right: calc(50% + 18px); }
+  .cat.turn::after, .some .cat.turn::after { top: 34px; left: calc(50% + 44px); }
+  .many .cat.turn::after { top: 28px; left: calc(50% + 38px); }
+  .back-way .cat.turn::after, .back-way.some .cat.turn::after { left: auto; right: calc(50% + 44px); }
+  .back-way.many .cat.turn::after { left: auto; right: calc(50% + 38px); }
   .cats ul.many { max-width: 930px; margin: auto; }
   .cards .card { --w: 104px; }
   .hand { min-height: 190px; }
@@ -257,6 +269,10 @@ input::placeholder { color: #767a8c; }
   14%, 70% { transform: translate(-50%, -50%); opacity: 1; }
   100% { transform: translate(-50%, 55%) scale(.4); opacity: 0; }
 }
+.prank { position: absolute; left: 50%; top: 46%; width: max-content; max-width: calc(100% - 24px); text-align: center; animation: got 2s both; }
+.prank .face { width: 132px; margin: auto; animation: shake .16s .2s 8 alternate; }
+.prank p { margin-top: 4px; padding: 3px 14px; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 700; }
+@keyframes shake { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 .bubble { position: absolute; padding: 3px 13px; border: 2.5px solid var(--ink); border-radius: 14px; background: #fff; font: 400 20px/1.35 var(--shown); white-space: nowrap; animation: pop 2.4s both; }
 @keyframes pop { 0% { transform: scale(.3); opacity: 0; } 8% { transform: scale(1.12); opacity: 1; } 14%, 88% { transform: none; opacity: 1; } 100% { opacity: 0; } }
 
@@ -286,5 +302,7 @@ input::placeholder { color: #767a8c; }
   .wave, .champ .face, .cat.aim .ring { animation: none; }
   .splash .first { animation: gone .01s 1.2s forwards; }
   #water { transition: none; }
+  .prank .face { animation: none; }
+  .prank { animation: fade 2s both; transform: translate(-50%, -50%); }
   .flash { animation: fade 1.5s both; transform: translate(-50%, -50%); }
 }

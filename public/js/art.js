@@ -93,7 +93,7 @@ const KONJA = { ...BLACK, fur: '#2c2c3b' };
 // พื้นการ์ดแต่ละแบบ สีเดียวเต็มใบ จำได้จากหางตา
 export const CARD_COLOR = {
   bath: '#1f8fc4', escape: '#48b87c', ignore: '#e3202c', pass: '#ff8f3a', sleep: '#7c6bd6', peek: '#1fb3b0', bottom: '#b5d93a',
-  point: '#8fd3f4', arrange: '#d65fae', sneak: '#5a63ad',
+  point: '#8fd3f4', arrange: '#d65fae', sneak: '#5a63ad', reverse: '#f3eddc', trade: '#a8ecd0',
   scratch: '#c58a4a', beg: '#ff7fa3', siam: '#f1d3a4', korat: '#b9c9da', manee: '#ffd94d', copper: '#eec3a0', konja: '#a9a4c9',
 };
 
@@ -144,6 +144,12 @@ const ART = {
     ${small('beg', { fur: '#ffffff', pat: 'cap', c: '#f0a04a', eye: '#8fd0ee' }, 'beg', 14, -4, 0.86)}
     ${paw('#fff', 'translate(82 164) rotate(10) scale(.62)')}${paw('#fff', 'translate(118 164) rotate(-10) scale(.62)')}
     <path d="M172 30C164 18 148 28 158 42L172 56L186 42C196 28 180 18 172 30Z" fill="#e3202c" ${line}/>`,
+  reverse: `<path d="M170 179V96C170 6 30 6 30 96V112" stroke="${INK}" stroke-width="36" fill="none" stroke-linejoin="round"/><path d="M170 174V96C170 6 30 6 30 96V112" stroke="#e3202c" stroke-width="26" fill="none"/>
+    <path d="M-4 108H64L30 154Z" fill="#e3202c" ${line}/><path d="M21 104H39V114H21Z" fill="#e3202c"/>
+    ${small('reverse', CATS[5], 'mad', 40, 62, 0.6)}`,
+  trade: `<path d="M24 30H138V12L182 40L138 68V50H24Z" fill="#fff" ${line}/><path d="M176 150H62V132L18 160L62 188V170H176Z" fill="#ffcf3f" ${line}/>
+    <g ${line}><rect x="42" y="72" width="38" height="54" rx="6" fill="#e3202c" transform="rotate(-20 61 99)"/><rect x="54" y="70" width="38" height="54" rx="6" fill="#e3202c"/><rect x="108" y="76" width="38" height="54" rx="6" fill="#fff"/><rect x="120" y="78" width="38" height="54" rx="6" fill="#fff" transform="rotate(20 139 105)"/></g>
+    ${paw('#f59a3c', 'translate(50 104) rotate(90) scale(.7)')}${paw('#9fb0c4', 'translate(150 104) rotate(-90) scale(.7)')}`,
   sneak: `<circle cx="160" cy="40" r="25" fill="#ffe27a" ${line}/><circle cx="171" cy="33" r="21" fill="#5a63ad"/>
     ${small('sneak', KORAT, 'smug', 4, 24, 0.8)}
     <path d="M37 98C54 90 74 96 84 104C94 96 114 90 131 98C130 124 114 134 98 126C90 121 78 121 70 126C54 134 38 124 37 98Z" fill="${INK}"/>

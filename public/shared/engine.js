@@ -81,6 +81,9 @@ export class Game {
     this.turn = this.order[0];
     this.turnsLeft = 1;
     this.passed = false; // เทิร์นนี้ได้มาจากการโดนโบ้ยหรือเปล่า
+    this.dir = 1; // ทิศที่วงเล่น 1 = ตามลำดับ, -1 = ย้อนทาง
+    this.pranks = []; // แมวเปียกที่รอสะบัดน้ำตอนเปลี่ยนตา [{by, target}]
+    this.pranked = []; // แมวเปียกที่ใช้สิทธิ์แกล้งไปแล้ว
     this.deckRev = 0; // เปลี่ยนทุกครั้งที่กองจั่วเปลี่ยน ใช้ดูว่าสิ่งที่แอบส่องมายังจริงอยู่ไหม
     this.emit('start', { by: this.turn });
   }
@@ -92,7 +95,9 @@ export class Game {
   }
 
   static from(data, rand = secureRandom) {
-    return Object.assign(Object.create(Game.prototype), data, { rand, events: [] });
+    // ค่าตั้งต้นเผื่อเกมที่เริ่มไว้ก่อนมีการ์ดชุดนี้
+    const fresh = { dir: 1, pranks: [], pranked: [] };
+    return Object.assign(Object.create(Game.prototype), fresh, data, { rand, events: [] });
   }
 
   /** only = ข้อมูลลับที่เห็นเฉพาะบางคน {playerId: {...}} */
@@ -113,9 +118,10 @@ export class Game {
   }
 
   nextAlive(from) {
+    const { length } = this.order;
     const i = this.order.indexOf(from);
-    for (let k = 1; k <= this.order.length; k++) {
-      const id = this.order[(i + k) % this.order.length];
+    for (let k = 1; k <= length; k++) {
+      const id = this.order[(i + k * this.dir + length) % length];
       if (this.alive.includes(id)) return id;
     }
     return null;
@@ -268,6 +274,38 @@ export class Game {
     this.setPhase('play');
   }
 
+  /** แมวที่เปียกแล้วแกล้งได้ตัวละ 1 ครั้ง: ไม่เลือกใคร = สะบัดใส่กอง, เลือกเพื่อน = ทำการ์ดเขาหล่น */
+  prank(id, target = null) {
+    need(this.phase !== 'over' && this.out.includes(id), 'ต้องเปียกก่อนถึงจะแกล้งได้');
+    need(!this.pranked.includes(id), 'คุณแกล้งไปแล้ว');
+    need(target === null || (this.alive.includes(target) && this.hand(target).length > 0), 'เลือกเพื่อนที่ยังมีการ์ดอยู่');
+    this.pranked.push(id);
+    this.pranks.push({ by: id, target });
+  }
+
+  /** ตาละ 1 ตัว คนที่กำลังเล่นอยู่จะได้ไม่โดนขัดกลางคัน และท้ายเกมไม่โดนรุม */
+  runPrank() {
+    while (this.pranks.length) {
+      const { by, target } = this.pranks.shift();
+      if (target === null) {
+        shuffle(this.deck, this.rand);
+        this.deckRev++;
+        this.emit('prank', { by });
+        return;
+      }
+      const hand = this.hand(target);
+      if (hand.length) {
+        const [card] = hand.splice(Math.floor(this.rand() * hand.length), 1);
+        this.discard.push(card);
+        this.emit('prank', { by, to: target, card });
+        return;
+      }
+      // เป้าหมายตกรอบหรือหมดมือไปก่อน คืนสิทธิ์ให้
+      this.pranked = this.pranked.filter((p) => p !== by);
+      this.emit('missed', { by, to: target });
+    }
+  }
+
   /** ออกจากเกมกลางคัน: การ์ดหายไป และเอาขันออก 1 ใบให้จำนวนยังพอดีคน */
   forfeit(id) {
     if (this.phase === 'over' || !this.alive.includes(id)) return;
@@ -327,6 +365,11 @@ export class Game {
         this.emit('sleep', { by: p.by });
         this.endTurn();
         break;
+      case 'reverse':
+        this.dir = -this.dir;
+        this.emit('reverse', { by: p.by });
+        this.endTurn();
+        break;
       case 'pass':
       case 'point': {
         const turns = this.passed ? this.turnsLeft + 2 : 2;
@@ -362,6 +405,12 @@ export class Game {
           shuffle(this.hand(p.target), this.rand);
           this.sneak = { by: p.by, target: p.target };
           this.setPhase('sneak');
+        } else this.emit('miss', { by: p.by, to: p.target });
+        break;
+      case 'trade':
+        if (this.hand(p.target).length) {
+          [this.hands[p.by], this.hands[p.target]] = [this.hand(p.target), this.hand(p.by)];
+          this.emit('trade', { by: p.by, to: p.target });
         } else this.emit('miss', { by: p.by, to: p.target });
         break;
       case 'pair': {
@@ -422,6 +471,7 @@ export class Game {
     this.turnsLeft = turns;
     this.passed = passed;
     this.setPhase('play');
+    this.runPrank();
   }
 
   // ---------- มุมมองของผู้เล่นแต่ละคน ----------
@@ -433,6 +483,13 @@ export class Game {
     return this.turn;
   }
 
+  /** สิทธิ์แกล้งของแมวเปียก: ready, queued, used (null = ยังไม่เปียก) */
+  prankState(id) {
+    if (this.phase === 'over' || !this.out.includes(id)) return null;
+    if (this.pranks.some((p) => p.by === id)) return 'queued';
+    return this.pranked.includes(id) ? 'used' : 'ready';
+  }
+
   /** เห็นเฉพาะไพ่ตัวเอง ไพ่คนอื่นและลำดับในกองจั่วไม่ถูกส่งออกไปเด็ดขาด */
   view(id) {
     return {
@@ -441,6 +498,8 @@ export class Game {
       deckRev: this.deckRev,
       turn: this.turn,
       turnsLeft: this.turnsLeft,
+      dir: this.dir,
+      prank: this.prankState(id),
       players: this.order.map((p) => ({ id: p, alive: this.alive.includes(p), count: this.hand(p).length })),
       hand: [...this.hand(id)].sort((a, b) => HAND_TYPES.indexOf(a) - HAND_TYPES.indexOf(b)),
       deck: this.deck.length,

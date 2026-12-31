@@ -7,7 +7,7 @@ export const BOT_NAMES = [
 ];
 
 // การ์ดที่บอทยอมเสียก่อน -> หวงที่สุด
-const VALUE = ['siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'beg', 'sneak', 'peek', 'arrange', 'pass', 'point', 'sleep', 'ignore', 'escape'];
+const VALUE = ['siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'beg', 'sneak', 'trade', 'peek', 'arrange', 'pass', 'point', 'reverse', 'sleep', 'ignore', 'escape'];
 
 const pickFrom = (list, rand) => list[Math.floor(rand() * list.length)];
 
@@ -21,10 +21,16 @@ export function wantsNope(view, id, rand) {
   if (p.target === id) return rand() < 0.6;
   if (p.kind === 'pass') {
     const order = view.players.filter((x) => x.alive).map((x) => x.id);
-    const next = order[(order.indexOf(p.by) + 1) % order.length];
+    const next = order[(order.indexOf(p.by) + view.dir + order.length) % order.length];
     return next === id && rand() < 0.65;
   }
   return false;
+}
+
+/** บอทที่เปียกแล้วจะสะบัดน้ำใส่ใคร (null = ใส่กองจั่ว) */
+export function prankTarget(view, rand) {
+  const dry = view.players.filter((p) => p.alive && p.count > 0);
+  return dry.length && rand() < 0.6 ? pickFrom(dry, rand).id : null;
 }
 
 /** memo = { rev, top } สิ่งที่บอทแอบส่องไว้, played = เล่นไปกี่ใบแล้วในเทิร์นนี้ */
@@ -61,9 +67,14 @@ export function decide(view, id, memo, played, rand) {
     if (has('point')) return { a: 'play', card: 'point', n: 1, target: pickFrom(rivals, rand).id };
     if (has('pass')) return { a: 'play', card: 'pass', n: 1 };
     if (has('sleep')) return { a: 'play', card: 'sleep', n: 1 };
+    if (has('reverse')) return { a: 'play', card: 'reverse', n: 1 };
     if (risk === 1 && has('bottom')) return { a: 'play', card: 'bottom', n: 1 };
     if (risk === 1 && has('scratch')) return { a: 'play', card: 'scratch', n: 1 };
   }
+
+  // ไม่มีหนีทันแล้ว: ขอแลกมือกับคนที่มีการ์ดเยอะสุด
+  const rich = rivals.reduce((a, b) => (b.count > a.count ? b : a));
+  if (has('trade') && !has('escape') && rich.count >= hand.length) return { a: 'play', card: 'trade', n: 1, target: rich.id };
 
   const others = rivals.filter((p) => p.count > 0);
   if (others.length && played < 2 && rand() < 0.5) {

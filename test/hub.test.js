@@ -184,7 +184,7 @@ test('บอท 14 ตัวเล่นเองจนจบ และคนท
   for (let i = 0; i < 2000 && me.state.game.phase !== 'over'; i++) await pass(1000);
   assert.equal(me.state.game.phase, 'over');
   const kinds = new Set(me.inbox.flatMap((m) => m.events ?? []).map((e) => e.t));
-  for (const t of ['play', 'nope', 'bath', 'draw']) assert.ok(kinds.has(t), t);
+  for (const t of ['play', 'nope', 'bath', 'draw', 'prank']) assert.ok(kinds.has(t), t);
   assert.equal(me.state.members.reduce((n, m) => n + m.wins, 0), 1);
   await me.send({ type: 'start' });
   assert.equal(me.state.game.phase, 'play');
