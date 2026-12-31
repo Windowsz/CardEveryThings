@@ -251,3 +251,43 @@ test('แต่งแมว: เห็นทันทีในห้องรอ
     assert.match(seen(), /^\d+(-\d+){7}$/);
   }
 });
+
+test('รีเกม: หัวห้องเริ่มใหม่กลางเกมได้ คนที่รออยู่ได้เล่นด้วย คนอื่นได้แค่ขอ', async () => {
+  const { clients } = await room(2);
+  const [host, friend] = clients;
+  await host.send({ type: 'start' });
+  const late = new Client(host.hub);
+  await late.send({ type: 'join', code: host.me.code, name: 'มาทีหลัง' });
+  await flush();
+  assert.equal(host.state.game.players.length, 2);
+
+  await late.send({ type: 'start', force: true });
+  assert.match(late.error.msg, /หัวห้อง/);
+  await host.send({ type: 'start' });
+  assert.match(host.error.msg, /รอเกมนี้จบก่อน/); // ไม่ได้ตั้งใจรี เกมต้องไม่หาย
+
+  await late.send({ type: 'ask' });
+  await flush();
+  const asked = (c) => c.inbox.flatMap((m) => m.events ?? []).filter((ev) => ev.t === 'ask');
+  assert.deepEqual(asked(host), [{ t: 'ask', by: late.me.id }]);
+  await late.send({ type: 'ask' });
+  assert.match(late.error.msg, /ขอไปแล้ว/);
+  assert.equal(asked(friend).length, 1);
+
+  const old = host.state.game.stamp;
+  await host.send({ type: 'start', force: true });
+  await flush();
+  for (const c of [host, friend, late]) {
+    assert.equal(c.state.game.players.length, 3);
+    assert.equal(c.state.game.phase, 'play');
+    assert.equal(c.state.game.hand.length, 8);
+    assert.ok(c.state.game.stamp > old);
+    assert.equal(c.state.members.reduce((sum, m) => sum + m.wins, 0), 0);
+  }
+  // กดจั่วค้างมาจากเกมเก่า ต้องไม่มีผลกับเกมใหม่
+  const turn = [host, friend, late].find((c) => c.state.you === c.state.game.turn);
+  const { deck } = host.state.game;
+  await turn.send({ type: 'act', stamp: old, a: 'draw' });
+  await flush();
+  assert.equal(host.state.game.deck, deck);
+});

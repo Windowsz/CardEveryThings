@@ -50,7 +50,7 @@ let talk = []; // แชททั้งหมดที่เครื่อง�
 let unread = 0;
 let draft = '';
 let said = 0;
-const ui = { sel: null, aim: null, hidePos: 0, five: null, order: [], part: 'fur', shout: false };
+const ui = { sel: null, aim: null, hidePos: 0, five: null, order: [], part: 'fur', shout: false, asked: [] };
 
 const me = () => S.game?.players.find((p) => p.id === S.you);
 const who = (id) => S.roster[id] ?? S.members.find((m) => m.id === id) ?? { name: 'แมวลึกลับ', avatar: 0 };
@@ -235,6 +235,14 @@ function update(next) {
   S = next;
   const g = S.game;
   deadline = performance.now() + S.left;
+  if (S.events.some((ev) => ev.t === 'start')) {
+    // อาจเป็นการรีกลางเกม ของที่เลือกค้างไว้จากเกมเก่าทิ้งให้หมด
+    ui.sel = ui.aim = null;
+    ui.asked = [];
+    clearTimeout(arranging);
+    if (sheet?.phase || sheet?.reset) closeSheet();
+    $('#fx').textContent = '';
+  }
   if (g && (!prev?.game || prev.game.stamp !== g.stamp)) {
     if (!ui.aim?.prank && (g.phase !== 'play' || g.turn !== S.you)) ui.aim = null;
     if (ui.sel && !g.hand.includes(ui.sel)) ui.sel = null;
@@ -331,6 +339,13 @@ function react(ev) {
       return bubble(ev.by, EMOTES[ev.e]);
     case 'waiting':
       return toast(`${ev.name} เข้ามารอเล่นรอบหน้า`);
+    case 'ask':
+      if (mine) return toast(`บอก ${nameOf(S.host)} ให้แล้ว`);
+      if (isHost()) {
+        ui.asked = [...new Set([...ui.asked, nameOf(ev.by)])];
+        render();
+      }
+      return toast(`${nameOf(ev.by)} อยากรีเกม เริ่มใหม่พร้อมกัน`);
     case 'start':
       feed = [];
       say(`เริ่มเกม ${by}เล่นก่อน`);
@@ -528,7 +543,7 @@ const tool = (action, label) => `<button type="button" class="tool" data-do="${a
 // ---------- โต๊ะเกม ----------
 
 const gameHtml = () => `<div class="game">
-  <header class="bar"><div class="spot"><span class="code" id="where"></span><span id="queue"></span></div><span class="tools"><span id="chat"></span><span id="mute"></span>${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
+  <header class="bar"><div class="spot"><span class="code" id="where"></span><span class="under" id="queue"></span></div><span class="tools"><span id="chat"></span><span id="mute"></span>${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
   <section class="table" id="table"><div class="cats" id="cats"></div>
     <div class="center"><div class="piles" id="piles"></div><button type="button" class="feed" id="feed" data-do="log" aria-label="เปิดประวัติการเล่น"></button></div>
     <div class="shout" id="shout"></div></section>
@@ -539,13 +554,24 @@ const gameHtml = () => `<div class="game">
 const waiters = () => S.members.filter((m) => m.online && !S.roster[m.id]);
 function queueHtml() {
   const n = waiters().length;
-  return n ? `<button type="button" class="queue" data-do="queue" data-k="queue" aria-haspopup="dialog">รออยู่ ${n} คน</button>` : '';
+  const link = (action, label, cls = '') => `<button type="button" class="link ${cls}" data-do="${action}" data-k="${action}" aria-haspopup="dialog">${label}</button>`;
+  return `${S.game.phase === 'over' ? '' : link('reset', 'รีเกม', ui.asked.length ? 'asked' : '')}${n ? link('queue', `รออยู่ ${n} คน`) : ''}`;
+}
+function resetHtml() {
+  const n = waiters().length;
+  if (!isHost()) {
+    const host = esc(nameOf(S.host));
+    return `<h2>อยากรีเกมไหม</h2><p>คนที่กดรีได้คือหัวห้อง ตอนนี้คือ ${host}</p>${btn('ask', `ขอให้ ${host} รีเกม`, { cls: 'main' })}`;
+  }
+  return `<h2>รีเกมไหม</h2>${ui.asked.length ? `<p><b>${esc(ui.asked.join(', '))}</b> ขอให้รี</p>` : ''}<p>เกมนี้จะจบทันทีและไม่นับผล${n ? ` คนที่รออยู่ ${n} คนได้เล่นด้วย` : ''}</p>
+    <div class="row">${btn('restart', 'เริ่มเกมใหม่เลย', { cls: 'main' })}${btn('close', 'เล่นต่อ')}</div>`;
 }
 const waitersHtml = () => waiters().map((m) => `<li>${catFace(m.avatar)}<b>${esc(m.name)}</b><small>${
   [m.id === S.you && 'คุณ', m.id === S.host && 'หัวห้อง'].filter(Boolean).join(', ')}</small></li>`).join('');
 
 function render() {
   if (!S) return;
+  if (sheet?.reset && S.game?.phase === 'over') closeSheet(); // จบเองแล้ว มีปุ่มเล่นอีกรอบบนแผง
   if (sheet?.queue && (screen !== 'game' || !waiters().length)) closeSheet(); // เกมใหม่เริ่มแล้ว ไม่มีใครรอ
   if (screen === 'lobby') return patch($('#lobby'), lobbyHtml());
   if (screen !== 'game') return;
@@ -593,11 +619,14 @@ function catsHtml() {
     const toward = now.turn + (g.dir < 0 ? 180 : 0);
     const inward = 1 - (size / 2 + 17) / Math.max(1, Math.hypot(now.x, now.y));
     const side = Math.sign(Math.cos((toward * Math.PI) / 180)) * (size / 2 + 14);
+    const beside = [now.x + side, now.y - 4];
     const places = [[now.x * inward, now.y * inward - 8], [now.x * inward, now.y * inward + 11]];
-    places.splice(Math.abs(Math.cos((toward * Math.PI) / 180)) > 0.8 ? 0 : 2, 0, [now.x + side, now.y - 4]); // แถวบนกับแถวล่างของโต๊ะ วางข้างตัวไว้ก่อน จะได้ไม่ชนหมวก
-    const clear = ([x, y]) => (Math.abs(x) >= center.w / 2 + 8 || Math.abs(y) >= center.h / 2 + 8)
+    places.splice(Math.abs(Math.cos((toward * Math.PI) / 180)) > 0.8 ? 0 : 2, 0, beside); // แถวบนกับแถวล่างของโต๊ะ วางข้างตัวไว้ก่อน จะได้ไม่ชนหมวก
+    places.push([now.x, now.y + Math.sign(Math.sin((toward * Math.PI) / 180)) * (h / 2 + 14)]); // แถวข้าง: เหนือหัวหรือใต้ชื่อ
+    const onScreen = ([x]) => Math.abs(x) <= table.clientWidth / 2 - 12;
+    const clear = ([x, y]) => onScreen([x]) && (Math.abs(x) >= center.w / 2 + 8 || Math.abs(y) >= center.h / 2 + 8)
       && spots.every((s) => (Math.abs(x - s.x) >= w / 2 + 6 || Math.abs(y - s.y - h / 2 + 8) >= 18) && Math.hypot(x - s.x, y - s.y + 12) >= size / 2 + 12);
-    const [x, y] = places.find(clear) ?? [now.x + side, now.y - 4];
+    const [x, y] = places.find(clear) ?? [beside, ...places].find(onScreen);
     arrow = `<i class="way" style="${at(x, y)};rotate:${toward.toFixed(0)}deg"></i>`;
   }
   return `<svg class="rug" aria-hidden="true"><path d="M${line.filter((_, k) => k % 6 === 0).map((q) => `${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join('L')}Z"/></svg>${arrow}<ul aria-label="ผู้เล่น">${round.map((p, i) => {
@@ -931,6 +960,15 @@ const DO = {
   },
   start: () => net.send({ type: 'start' }),
   lobby: () => net.send({ type: 'lobby' }),
+  reset: () => openSheet(resetHtml(), { reset: true }),
+  ask() {
+    net.send({ type: 'ask' });
+    closeSheet();
+  },
+  restart() {
+    net.send({ type: 'start', force: true });
+    closeSheet();
+  },
 
   mute() {
     sfx.toggleMute();

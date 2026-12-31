@@ -60,9 +60,13 @@ input::placeholder { color: #767a8c; }
 .bar .code { font-weight: 700; white-space: nowrap; }
 .tools { display: flex; }
 .spot { display: grid; justify-items: start; line-height: 1.25; }
-.queue { position: relative; padding: 0; border: 0; background: none; font-size: 13px; line-height: 1.3; white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
-.queue::after { content: ''; position: absolute; inset: -24px -12px -6px; }
-.tool { min-height: 40px; padding: 4px 8px; border: 0; background: none; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.under { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.link { position: relative; padding: 0; border: 0; background: none; font-size: 13px; line-height: 1.3; white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
+.link::after { content: ''; position: absolute; inset: -12px -6px -8px; }
+.link.asked { padding: 0 6px; border-radius: 6px; background: var(--soap); font-weight: 700; }
+/* อยู่ในช่องว่างระหว่างปุ่ม ไม่ทับตัวหนังสือ และไม่ดันปุ่มอื่น */
+.bar .dot { position: absolute; z-index: 1; top: 0; left: 100%; translate: -50%; min-width: 16px; margin: 0; padding: 0 3px; font-size: 11px; line-height: 16px; }
+.tool { position: relative; min-height: 40px; padding: 4px 8px; border: 0; background: none; font-size: 15px; font-weight: 600; white-space: nowrap; }
 
 /* ---------- หน้าแรก ---------- */
 .home { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }

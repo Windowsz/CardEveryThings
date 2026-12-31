@@ -15,6 +15,7 @@ const LOBBY_AWAY = 5 * 60 * SEC;
 const CHAT_KEEP = 20; // เก็บย้อนหลังไว้ให้คนที่เพิ่งเข้ามาหรือเน็ตหลุด
 const CHAT_MAX = 100;
 const CHAT_GAP = 0.7 * SEC;
+const ASK_GAP = 10 * SEC; // ขอรีเกมซ้ำได้ห่างกันเท่านี้
 const BOT_PRANK = 0.15; // โอกาสต่อเทิร์นที่บอทเปียกจะลุกมาแกล้ง
 
 const uid = () => globalThis.crypto.randomUUID().replaceAll('-', '');
@@ -204,12 +205,20 @@ export function command(room, id, msg, now) {
     case 'leave':
       remove(room, id);
       break;
-    case 'start': {
+    case 'ask': // อยากรีเกมแต่ไม่ใช่หัวห้อง: บอกให้ทุกคนรู้
+      if (!inGame(room)) return;
+      if (now - (me.asked ?? 0) < ASK_GAP) throw new RuleError('ขอไปแล้ว รอหัวห้องแป๊บนึง');
+      me.asked = now;
+      room.events.push({ t: 'ask', by: id, only: null });
+      break;
+    case 'start': { // force = รีเกม ทิ้งเกมที่เล่นค้างอยู่
       hostOnly();
-      betweenGames();
+      if (!msg.force) betweenGames();
       const ready = room.members.filter((m) => m.online);
       if (ready.length < MIN_PLAYERS) throw new RuleError('ต้องมีอย่างน้อย 2 คน ชวนเพื่อนหรือเพิ่มบอทก่อนนะ');
-      room.game = new Game(ready.map((m) => m.id), { length: room.settings.length });
+      const game = new Game(ready.map((m) => m.id), { length: room.settings.length });
+      if (room.game) game.stamp = room.game.stamp + 1; // การกดที่ค้างมาจากเกมเก่าต้องไม่มีผลกับเกมใหม่
+      room.game = game;
       room.roster = Object.fromEntries(
         ready.map(({ id: pid, name, avatar, bot }) => [pid, { name, avatar, bot }]),
       );
