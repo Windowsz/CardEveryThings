@@ -90,7 +90,8 @@ export const TYPES = Object.keys(CARDS);
 // การ์ดทุกแบบที่อยู่ในมือได้ (ทุกแบบยกเว้นขันอาบน้ำ)
 export const HAND_TYPES = TYPES.filter((t) => t !== 'bath');
 
-export const EMOTES = ['เมี้ยว!', '555', 'ฝากไว้ก่อนเถอะ', 'รอดแล้ว!', 'เร็วๆ หน่อย', 'ขอโทษน้า'];
+export const EMOTES = ['เมี้ยว!', '555', 'ฝากไว้ก่อนเถอะ', 'รอดแล้ว!', 'เร็วๆ หน่อย', 'ขอโทษน้า',
+  'กากๆ', 'บ๊ายบายนะจ้ะ', 'ไหวป่าวน้อง', 'ก็มาดิค๊าบ', 'สบายๆป่ะ'];
 
 export const LENGTHS = { quick: 'เร็ว', normal: 'ปกติ' };
 export const TURN_SECS = [15, 30, 60];

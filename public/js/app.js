@@ -50,7 +50,7 @@ let talk = []; // แชททั้งหมดที่เครื่อง�
 let unread = 0;
 let draft = '';
 let said = 0;
-const ui = { sel: null, aim: null, hidePos: 0, five: null, order: [], part: 'fur' };
+const ui = { sel: null, aim: null, hidePos: 0, five: null, order: [], part: 'fur', shout: false };
 
 const me = () => S.game?.players.find((p) => p.id === S.you);
 const who = (id) => S.roster[id] ?? S.members.find((m) => m.id === id) ?? { name: 'แมวลึกลับ', avatar: 0 };
@@ -449,8 +449,11 @@ const talkHtml = () => talk.length
   ? talk.map((c) => `<li class="${c.by === S?.you ? 'mine' : ''}"><b>${esc(c.name)}</b><span>${esc(c.text)}</span></li>`).join('')
   : '<li class="none">ยังไม่มีใครพิมพ์อะไร ทักก่อนเลย</li>';
 
+const words = () => EMOTES.map((e, i) => btn('emote', e, { arg: i })).join('');
+/** ปุ่มแซวบนโต๊ะ อยู่ที่เดิมเสมอและห่างจากปุ่มจั่ว จะได้ไม่กดพลาดตอนเกมเปลี่ยนตาพอดี */
+const shoutHtml = () => `${ui.shout ? `<div class="words" id="words">${words()}</div>` : ''}<button type="button" class="tease" data-do="shout" data-k="shout" aria-expanded="${ui.shout}" aria-label="แซวเพื่อน มีเสียงพูด">แซว</button>`;
 const chatHtml = () => `<h2>แชท</h2><ol class="talk" id="talk"></ol>
-  <div class="quick" aria-label="ข้อความด่วน มีเสียงพูด">${EMOTES.map((e, i) => btn('emote', e, { arg: i })).join('')}</div>
+  <div class="quick" aria-label="ข้อความด่วน มีเสียงพูด">${words()}</div>
   <form class="say" data-form="chat"><input id="chatbox" maxlength="100" autocomplete="off" enterkeyhint="send" aria-label="ข้อความ" placeholder="พิมพ์คุยกับเพื่อน" value="${esc(draft)}"><button class="btn main">ส่ง</button></form>`;
 
 const chatTool = () => `<button type="button" class="tool" data-do="chat" data-k="chat">แชท${unread ? `<i class="dot">${Math.min(unread, 99)}</i>` : ''}</button>`;
@@ -525,22 +528,36 @@ const tool = (action, label) => `<button type="button" class="tool" data-do="${a
 // ---------- โต๊ะเกม ----------
 
 const gameHtml = () => `<div class="game">
-  <header class="bar"><span class="code" id="where"></span><span class="tools"><span id="chat"></span><span id="mute"></span>${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
+  <header class="bar"><div class="spot"><span class="code" id="where"></span><span id="queue"></span></div><span class="tools"><span id="chat"></span><span id="mute"></span>${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
   <section class="table" id="table"><div class="cats" id="cats"></div>
-    <div class="center"><div class="piles" id="piles"></div><button type="button" class="feed" id="feed" data-do="log" aria-label="เปิดประวัติการเล่น"></button></div></section>
+    <div class="center"><div class="piles" id="piles"></div><button type="button" class="feed" id="feed" data-do="log" aria-label="เปิดประวัติการเล่น"></button></div>
+    <div class="shout" id="shout"></div></section>
   <section class="panel"><div id="timer"></div><div id="panel" aria-live="polite"></div></section>
   <section class="hand" id="hand" aria-label="การ์ดของคุณ"></section></div>`;
 
+// คนที่เข้าห้องมาหลังเกมเริ่ม ยังไม่มีที่นั่งบนโต๊ะ
+const waiters = () => S.members.filter((m) => m.online && !S.roster[m.id]);
+function queueHtml() {
+  const n = waiters().length;
+  return n ? `<button type="button" class="queue" data-do="queue" data-k="queue" aria-haspopup="dialog">รออยู่ ${n} คน</button>` : '';
+}
+const waitersHtml = () => waiters().map((m) => `<li>${catFace(m.avatar)}<b>${esc(m.name)}</b><small>${
+  [m.id === S.you && 'คุณ', m.id === S.host && 'หัวห้อง'].filter(Boolean).join(', ')}</small></li>`).join('');
+
 function render() {
   if (!S) return;
+  if (sheet?.queue && (screen !== 'game' || !waiters().length)) closeSheet(); // เกมใหม่เริ่มแล้ว ไม่มีใครรอ
   if (screen === 'lobby') return patch($('#lobby'), lobbyHtml());
   if (screen !== 'game') return;
   patch($('#where'), isLocal() ? 'ห้องฝึก' : `ห้อง ${S.code}`);
+  patch($('#queue'), queueHtml());
+  if (sheet?.queue) patch($('#waiters'), waitersHtml());
   patch($('#chat'), chatTool());
   patch($('#mute'), tool('mute', sfx.isMuted() ? 'เปิดเสียง' : 'ปิดเสียง'));
   patch($('#cats'), catsHtml());
   patch($('#piles'), pilesHtml());
   patch($('#feed'), feedHtml());
+  patch($('#shout'), shoutHtml());
   patch($('#panel'), panelHtml());
   patch($('#hand'), handHtml());
   renderTimer();
@@ -572,23 +589,28 @@ function catsHtml() {
   const at = (x, y) => `left:calc(50% + ${x.toFixed(1)}px);top:calc(50% + ${y.toFixed(1)}px)`;
   let arrow = '';
   if (now) {
-    // ลูกศรอยู่ด้านในข้างคนที่กำลังเล่น ชี้ไปทางคนต่อไป ถ้าโดนกองการ์ดบังก็ย้ายไปอยู่ข้างๆ แทน
+    // ลูกศรอยู่ติดคนที่กำลังเล่น ชี้ไปทางคนต่อไป ถ้าตรงนั้นมีแมว ป้ายชื่อ หรือกองการ์ดบังก็ย้ายไปที่ถัดไป
     const toward = now.turn + (g.dir < 0 ? 180 : 0);
     const inward = 1 - (size / 2 + 17) / Math.max(1, Math.hypot(now.x, now.y));
-    let [x, y] = [now.x * inward, now.y * inward - 8];
-    if (Math.abs(x) < center.w / 2 + 8 && Math.abs(y) < center.h / 2 + 8) [x, y] = [now.x + Math.sign(Math.cos((toward * Math.PI) / 180)) * (size / 2 + 14), now.y - 4];
+    const side = Math.sign(Math.cos((toward * Math.PI) / 180)) * (size / 2 + 14);
+    const places = [[now.x * inward, now.y * inward - 8], [now.x * inward, now.y * inward + 11]];
+    places.splice(Math.abs(Math.cos((toward * Math.PI) / 180)) > 0.8 ? 0 : 2, 0, [now.x + side, now.y - 4]); // แถวบนกับแถวล่างของโต๊ะ วางข้างตัวไว้ก่อน จะได้ไม่ชนหมวก
+    const clear = ([x, y]) => (Math.abs(x) >= center.w / 2 + 8 || Math.abs(y) >= center.h / 2 + 8)
+      && spots.every((s) => (Math.abs(x - s.x) >= w / 2 + 6 || Math.abs(y - s.y - h / 2 + 8) >= 18) && Math.hypot(x - s.x, y - s.y + 12) >= size / 2 + 12);
+    const [x, y] = places.find(clear) ?? [now.x + side, now.y - 4];
     arrow = `<i class="way" style="${at(x, y)};rotate:${toward.toFixed(0)}deg"></i>`;
   }
   return `<svg class="rug" aria-hidden="true"><path d="M${line.filter((_, k) => k % 6 === 0).map((q) => `${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join('L')}Z"/></svg>${arrow}<ul aria-label="ผู้เล่น">${round.map((p, i) => {
     const { name, avatar } = who(p.id);
     const seat = S.members.find((m) => m.id === p.id);
     const turn = g.phase !== 'over' && g.turn === p.id;
+    const more = turn && g.turnsLeft > 1 && (p.id !== S.you || size > 44); // ของเราไม่ต้องขึ้นตอนโต๊ะแน่น แผงข้างล่างบอกแล้ว
     const canAim = ui.aim && canTarget(p, ui.aim);
     const cls = ['cat', turn && 'turn', !p.alive && 'out', p.id === S.you && 'me', ui.aim && !canAim && 'dim', canAim && 'aim',
       g.pending?.target === p.id && 'hit', (g.favor ?? g.sneak)?.target === p.id && 'hit', p.alive && !seat?.online && 'away'].filter(Boolean).join(' ');
     const inner = `<span class="ring">${catFace(avatar, !p.alive)}</span><b>${esc(name)}</b>${
-      p.alive ? `<span class="n" aria-label="${p.count} ใบ">${p.count}</span>` : ''}${turn && g.turnsLeft > 1 ? `<span class="x" aria-label="เหลือ ${g.turnsLeft} เทิร์น">×${g.turnsLeft}</span>` : ''}`;
-    return `<li data-id="${p.id}" class="${spots[i].x < -5 ? 'west' : ''}" style="${at(spots[i].x, spots[i].y)}">${canAim
+      p.alive ? `<span class="n" aria-label="${p.count} ใบ">${p.count}</span>` : ''}${more ? `<span class="x" aria-label="เหลือ ${g.turnsLeft} เทิร์น">×${g.turnsLeft}</span>` : ''}`;
+    return `<li data-id="${p.id}" class="${spots[i].badge < 0 ? 'west' : ''}" style="${at(spots[i].x, spots[i].y)}">${canAim
       ? `<button type="button" class="${cls}" data-do="aim" data-arg="${p.id}" data-k="aim${p.id}">${inner}</button>`
       : `<div class="${cls}">${inner}</div>`}</li>`;
   }).join('')}</ul>`;
@@ -598,7 +620,7 @@ function pilesHtml() {
   const g = S.game;
   if (g.phase === 'over') {
     const { name, avatar } = who(g.winner);
-    return `<div class="champ">${catFace(avatar)}<h2>${g.winner === S.you ? 'คุณตัวแห้งคนสุดท้าย!' : `${esc(name)} ตัวแห้งคนสุดท้าย!`}</h2></div>`;
+    return `<div class="champ">${catFace(avatar)}<h2>${g.winner === S.you ? 'คุณตัวแห้งคนสุดท้าย!' : `${esc(name)} <span>ตัวแห้งคนสุดท้าย!</span>`}</h2></div>`;
   }
   const top = g.discard.at(-1);
   const risk = Math.round((g.baths / Math.max(1, g.deck)) * 100);
@@ -926,8 +948,15 @@ const DO = {
   },
   emote(i) {
     net.send({ type: 'emote', e: Number(i) });
+    ui.shout = false;
     closeSheet();
+    render();
   },
+  shout() {
+    ui.shout = !ui.shout;
+    render();
+  },
+  queue: () => openSheet(`<h2>รอเล่นรอบหน้า</h2><ul class="waiters" id="waiters">${waitersHtml()}</ul>${btn('close', 'ปิด')}`, { queue: true }),
   log: () => openSheet(`<h2>เกิดอะไรขึ้นบ้าง</h2><ol class="log">${feed.map((t) => `<li>${esc(t)}</li>`).reverse().join('')}</ol>${btn('close', 'ปิด')}`),
 
   sel(t) {
@@ -1014,6 +1043,10 @@ const DO = {
 document.addEventListener('click', (e) => {
   sfx.unlock();
   const el = e.target.closest('[data-do]');
+  if (ui.shout && !e.target.closest('#shout')) {
+    ui.shout = false;
+    render();
+  }
   if (el && !el.disabled) DO[el.dataset.do](el.dataset.arg);
 });
 document.addEventListener('input', (e) => {
@@ -1044,7 +1077,10 @@ document.addEventListener('keydown', (e) => {
     if (sheet) {
       ui.aim = null;
       closeSheet();
-    } else if (screen === 'game') DO.cancel();
+    } else if (screen === 'game') {
+      ui.shout = false;
+      DO.cancel();
+    }
   }
   if (e.key === 'Tab' && sheet) {
     const stops = [...document.querySelectorAll('#sheet :is(button, input):not(:disabled)')];
@@ -1058,7 +1094,11 @@ document.addEventListener('keydown', (e) => {
 
 // คีย์บอร์ดมือถือเด้งขึ้นมา: ยกหน้าต่างซ้อนขึ้นให้พ้น ช่องพิมพ์จะได้ไม่โดนบัง
 const view = globalThis.visualViewport;
-const lift = () => document.documentElement.style.setProperty('--kb', `${view.scale > 1.05 ? 0 : Math.max(0, Math.round(innerHeight - view.height - view.offsetTop))}px`); // ซูมจออยู่ไม่นับ
+const lift = () => {
+  const kb = view.scale > 1.05 ? 0 : Math.max(0, Math.round(innerHeight - view.height - view.offsetTop)); // ซูมจออยู่ไม่นับ
+  document.documentElement.style.setProperty('--kb', `${kb}px`);
+  document.body.classList.toggle('typing', kb > 120); // กำลังพิมพ์: ซ่อนข้อความด่วน เหลือที่ให้อ่านแชท
+};
 view?.addEventListener('resize', lift);
 view?.addEventListener('scroll', lift);
 
