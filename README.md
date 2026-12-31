@@ -71,7 +71,8 @@ npm test
 | ความฉลาดของบอท | `public/shared/bots.js` |
 | ภาพการ์ดและแมว | `public/js/art.js` |
 | ตัวเลือกแต่งแมว | `public/shared/looks.js` คู่กับภาพใน `public/js/art.js` |
-| ข้อความด่วนและเสียงพูด | `EMOTES` ใน `public/shared/cards.js`, `public/js/sound.js`, `public/sounds` |
+| ข้อความด่วน | `EMOTES` ใน `public/shared/cards.js` |
+| เสียงพูดและเสียงเอฟเฟกต์ | `public/js/sound.js`, `public/sounds` |
 | การจัดที่นั่งเป็นวง | `public/js/ring.js` |
 | หน้าจอ | `public/js/app.js`, `public/style.css` |
 | ส่วนที่รันบน Vercel | `api/ws.js`, `lib/` |
@@ -84,3 +85,5 @@ npm test
 ฟอนต์ Pattaya และ Anuphan โดย Cadson Demak ใช้ภายใต้ SIL Open Font License (ดูใน `public/fonts`)
 
 เสียงพูดใน `public/sounds` เป็นเสียงสังเคราะห์จาก [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) (Apache 2.0) ไม่ได้เลียนเสียงใคร
+
+เสียงเอฟเฟกต์ผสมจากเสียง CC0 ของ [Kenney](https://kenney.nl) กับ [OpenGameArt](https://opengameart.org) (จากชุด [game-sound-effects](https://www.npmjs.com/package/game-sound-effects)) และ SFX Kit ของ Wyzowl (จากชุด [sfx-brain-kit](https://www.npmjs.com/package/sfx-brain-kit))

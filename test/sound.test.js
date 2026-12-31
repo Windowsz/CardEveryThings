@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { VOICES, WORDS } from '../public/js/sound.js';
+import { EFFECTS, FILES, WORDS } from '../public/js/sound.js';
 import { EMOTES } from '../public/shared/cards.js';
 
-test('ข้อความด่วนทุกอันมีไฟล์เสียงพูดครบทุกเสียง', () => {
+test('มีไฟล์เสียงครบทุกอันที่เกมเรียก และไม่มีไฟล์เกิน', () => {
   assert.equal(WORDS.length, EMOTES.length);
-  for (const v of VOICES) for (const w of WORDS) assert.ok(existsSync(new URL(`../public/sounds/${v}-${w}.mp3`, import.meta.url)), `${v}-${w}`);
+  const files = readdirSync(new URL('../public/sounds', import.meta.url)).map((f) => f.replace('.mp3', ''));
+  assert.deepEqual(files.sort(), [...FILES].sort());
+  const app = readFileSync(new URL('../public/js/app.js', import.meta.url), 'utf8');
+  const used = [...app.matchAll(/sfx\.play\((.*?)\);/g)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((x) => x[1]));
+  assert.deepEqual([...new Set(used)].sort(), Object.keys(EFFECTS).sort());
 });

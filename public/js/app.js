@@ -818,7 +818,6 @@ function splash({ by, saved }) {
     <h2 class="first">${name}จั่วเจอขัน!</h2>
     <div class="victim"><svg class="pour" aria-hidden="true"><use href="#dipper"/></svg>${catFace(avatar, false, 'face dry')}${catFace(avatar, !saved, 'face after')}</div>
     <h2 class="then">${saved ? `${name}หนีทัน!` : `${name}โดนอาบน้ำ!`}</h2></div>`, 3100);
-  sfx.play('alarm');
   sfx.play(saved ? 'safe' : 'splash');
   if (by === S.you) navigator.vibrate?.(saved ? [80, 60, 80] : [300]);
 }
