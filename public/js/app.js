@@ -1,0 +1,754 @@
+import { CARDS, EMOTES, HAND_TYPES, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS } from '../shared/cards.js';
+import { AVATARS, CARD_COLOR, cardArt, catFace, hero, sprite } from './art.js';
+import { LocalNet, OnlineNet } from './net.js';
+import * as sfx from './sound.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// หน้าสาธิตที่ไม่มีเซิร์ฟเวอร์ เล่นได้เฉพาะกับบอท
+const SOLO = document.documentElement.hasAttribute('data-solo');
+
+// ---------- จำค่าไว้ในเครื่อง ----------
+
+function read(store, key) {
+  try {
+    return JSON.parse(globalThis[store].getItem(`maew:${key}`));
+  } catch {
+    return null;
+  }
+}
+function write(store, key, value) {
+  try {
+    if (value === null) globalThis[store].removeItem(`maew:${key}`);
+    else globalThis[store].setItem(`maew:${key}`, JSON.stringify(value));
+  } catch {}
+}
+
+const profile = { name: '', avatar: Math.floor(Math.random() * AVATARS), ...read('localStorage', 'me') };
+const linkCode = /^\d{5}$/.exec(new URLSearchParams(location.search).get('r') ?? '')?.[0] ?? null;
+
+// ---------- สถานะของหน้าจอ ----------
+
+let net = null;
+let S = null; // สถานะล่าสุดจากเซิร์ฟเวอร์
+let screen = null;
+let busy = false;
+let feed = [];
+let deadline = 0;
+let sheet = null; // { html, onClose }
+const ui = { sel: null, aim: null, hidePos: 0, five: null };
+
+const me = () => S.game?.players.find((p) => p.id === S.you);
+const who = (id) => S.roster[id] ?? S.members.find((m) => m.id === id) ?? { name: 'แมวลึกลับ', avatar: 0 };
+const nameOf = (id) => (id === S.you ? 'คุณ' : who(id).name);
+// ใช้เป็นประธานของประโยค: "คุณจั่ว" เขียนติดกัน แต่ "มิ้น จั่ว" ต้องเว้นวรรค
+const subject = (id) => (id === S.you ? 'คุณ' : `${nameOf(id)} `);
+const cardName = (t) => CARDS[t].name;
+const isHost = () => S.host === S.you;
+const isLocal = () => net instanceof LocalNet;
+const countOf = (t) => S.game.hand.filter((c) => c === t).length;
+
+/** วาดใหม่เฉพาะส่วนที่เปลี่ยนจริง และคืนโฟกัสคีย์บอร์ดให้ปุ่มเดิม */
+const drawn = new WeakMap();
+function patch(el, html) {
+  if (!el || drawn.get(el) === html) return;
+  const key = el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+  el.innerHTML = html;
+  drawn.set(el, html);
+  if (key) el.querySelector(`[data-k="${key}"]`)?.focus({ preventScroll: true });
+}
+
+const btn = (action, label, { arg = '', cls = '', off = false } = {}) =>
+  `<button type="button" class="btn ${cls}" data-do="${action}" data-arg="${esc(arg)}" data-k="${action}${esc(arg)}" ${off ? 'disabled' : ''}>${label}</button>`;
+
+function card(type, { count = 1, tag = 'div', attrs = '', cls = '', note = '' } = {}) {
+  return `<${tag} class="card ${cls}" style="--c:${CARD_COLOR[type]}" ${attrs}>${cardArt(type)}
+    <span class="card-name">${cardName(type)}</span>${count > 1 ? `<span class="count">${count}</span>` : ''}${
+    note ? `<span class="note">${note}</span>` : ''}</${tag}>`;
+}
+
+let toastTimer;
+function toast(text) {
+  $('#toast').textContent = text;
+  $('#toast').classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 3200);
+}
+
+// ---------- หน้าแรก ----------
+
+function homeHtml() {
+  const online = linkCode
+    ? `${btn('join', `เข้าห้อง ${linkCode}`, { cls: 'main', arg: linkCode })}
+       <p class="or"><a href="./">ไปหน้าแรกเพื่อสร้างห้องเอง</a></p>`
+    : `${btn('create', 'สร้างห้อง', { cls: 'main' })}
+       <form class="join" data-form="join">
+         <label for="code">มีเลขห้องแล้ว</label>
+         <input id="code" inputmode="numeric" autocomplete="off" maxlength="5" pattern="[0-9]{5}" placeholder="เลข 5 หลัก">
+         <button class="btn" data-k="joinform">เข้าห้อง</button>
+       </form>`;
+  return `<div class="home">
+    <div class="poster">
+      <h1>แมวไม่<br>อาบน้ำ</h1>
+      <p>เกมการ์ดลุ้นจั่ว ใครเจอขันน้ำโดนจับอาบน้ำ${SOLO ? '' : ' เล่นออนไลน์พร้อมกันได้ 15 คน'}</p>
+      ${hero()}
+    </div>
+    <div class="entry">
+      <div class="who">
+        <button type="button" class="pick" data-do="avatar" data-k="avatar" aria-label="เปลี่ยนแมว"><span id="myface">${catFace(profile.avatar)}</span><span>เปลี่ยนแมว</span></button>
+        <div class="field"><label for="name">ชื่อของคุณ</label>
+        <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done" value="${esc(profile.name)}" placeholder="เช่น มิ้น"></div>
+      </div>
+      ${SOLO ? btn('solo', 'เล่นกับบอท', { cls: 'main' }) : online}
+      <div class="row">${SOLO ? '' : btn('solo', 'ฝึกเล่นกับบอท', { cls: 'plain' })}${btn('help', 'วิธีเล่น', { cls: 'plain' })}</div>
+    </div></div>`;
+}
+
+function takeProfile() {
+  const name = $('#name').value.trim();
+  if (!name) {
+    toast('ใส่ชื่อก่อนนะ เพื่อนจะได้รู้ว่าใคร');
+    $('#name').focus();
+    return false;
+  }
+  profile.name = name;
+  write('localStorage', 'me', profile);
+  return true;
+}
+
+function connect(Kind, hello) {
+  if (busy) return;
+  busy = true;
+  $('#app').classList.add('busy');
+  net?.close();
+  feed = [];
+  net = new Kind({ onMessage: receive, onStatus: setStatus, onFail: goHome });
+  net.open(hello);
+}
+
+function joinRoom(code) {
+  const seat = read('localStorage', 'seat');
+  connect(OnlineNet, { type: 'join', code, ...profile, token: seat?.code === code ? seat.token : undefined });
+}
+
+function goHome(message) {
+  net?.close();
+  net = S = null;
+  busy = false;
+  closeSheet(true);
+  write('sessionStorage', 'seat', null);
+  $('#app').classList.remove('busy');
+  document.body.classList.remove('offline');
+  document.title = 'แมวไม่อาบน้ำ';
+  setWater(0.24);
+  show('home');
+  if (message) toast(message);
+}
+
+function setStatus(status) {
+  document.body.classList.toggle('offline', status === 'retrying');
+}
+
+function setWater(level) {
+  $('#water').style.setProperty('--level', level.toFixed(3));
+}
+
+function show(name) {
+  if (screen === name) return;
+  screen = name;
+  document.body.dataset.screen = name;
+  $('#fx').textContent = '';
+  $('#app').innerHTML = { home: homeHtml, lobby: () => '<div class="lobby" id="lobby"></div>', game: gameHtml }[name]();
+  scrollTo(0, 0);
+}
+
+// ---------- ข้อความจากเซิร์ฟเวอร์ ----------
+
+function receive(msg) {
+  switch (msg.type) {
+    case 'joined':
+      busy = false;
+      $('#app').classList.remove('busy');
+      if (!isLocal()) {
+        write('sessionStorage', 'seat', msg);
+        write('localStorage', 'seat', msg);
+        history.replaceState(null, '', `?r=${msg.code}`);
+      }
+      return;
+    case 'state':
+      return update(msg);
+    case 'error':
+      if (busy || msg.code === 'no-room' || msg.code === 'setup') {
+        if (msg.code === 'no-room') history.replaceState(null, '', location.pathname);
+        goHome(msg.code === 'setup' ? '' : msg.msg);
+        if (msg.code === 'setup') openSheet(setupHtml());
+        return;
+      }
+      ui.aim = null;
+      toast(msg.msg);
+      if (S) render();
+      return;
+    case 'bye':
+      write('localStorage', 'seat', null);
+      return goHome('หัวห้องเชิญคุณออกจากห้อง');
+    case 'replaced':
+      return goHome('คุณเปิดห้องนี้ในอีกแท็บแล้ว');
+  }
+}
+
+function update(next) {
+  const prev = S;
+  S = next;
+  const g = S.game;
+  deadline = performance.now() + S.left;
+  if (g && (!prev?.game || prev.game.stamp !== g.stamp)) {
+    if (g.phase !== 'play' || g.turn !== S.you) ui.aim = null;
+    if (ui.sel && !g.hand.includes(ui.sel)) ui.sel = null;
+    if (g.phase === 'hide' && prev?.game?.phase !== 'hide') ui.hidePos = Math.floor(g.deck / 2);
+    if (sheet?.turnOnly && (g.phase !== 'play' || g.turn !== S.you)) closeSheet(true);
+  }
+  show(g ? 'game' : 'lobby');
+  if (g) setWater(g.phase === 'over' ? 0.12 : 0.1 + 0.72 * (g.baths / Math.max(1, g.deck)));
+  else setWater(0.16);
+  render();
+  for (const ev of S.events) react(ev);
+
+  // ต้องเตือนเฉพาะตอนที่เกมเพิ่งหันมารอเรา
+  const waitingFor = (game) => (game?.phase === 'favor' ? game.favor.target : game?.phase === 'over' ? null : game?.turn);
+  const mine = g && waitingFor(g) === S.you;
+  const was = waitingFor(prev?.game) === S.you;
+  document.title = mine ? 'ตาคุณแล้ว! | แมวไม่อาบน้ำ' : 'แมวไม่อาบน้ำ';
+  if (mine && !was) {
+    sfx.play('turn');
+    navigator.vibrate?.(60);
+  }
+}
+
+function playText({ kind, cards, to, want }) {
+  const [c] = cards;
+  if (kind === 'pair') return `ใช้คู่${cardName(c)} หยิบการ์ดจาก${sp(to)}`;
+  if (kind === 'triple') return `ใช้ตอง${cardName(c)} ขอ${cardName(want)}จาก${sp(to)}`;
+  if (kind === 'five') return `ใช้ชุด 5 แบบ เก็บ${cardName(want)}จากกองทิ้ง`;
+  if (kind === 'beg') return `อ้อนขอการ์ดจาก${sp(to)}`;
+  return `เล่น${cardName(kind)}`;
+}
+// เว้นวรรคให้ชื่อคน แต่คำว่า "คุณ" เขียนติดกันได้
+const sp = (id) => (id === S.you ? 'คุณ' : ` ${nameOf(id)} `);
+
+function react(ev) {
+  const by = ev.by && subject(ev.by);
+  const mine = ev.by === S.you;
+  const say = (text) => {
+    feed = [...feed.slice(-59), text.replace(/\s+/g, ' ').trim()];
+  };
+  switch (ev.t) {
+    case 'emote':
+      return bubble(ev.by, EMOTES[ev.e]);
+    case 'waiting':
+      return toast(`${ev.name} เข้ามารอเล่นรอบหน้า`);
+    case 'start':
+      feed = [];
+      say(`เริ่มเกม ${by}เล่นก่อน`);
+      break;
+    case 'draw':
+      say(ev.card ? `คุณจั่วได้${cardName(ev.card)}` : `${by}จั่วการ์ด`);
+      if (ev.card) flash(ev.card, 'จั่วได้');
+      sfx.play('draw');
+      break;
+    case 'play':
+      say(`${by}${playText(ev)}`);
+      sfx.play('card');
+      break;
+    case 'nope':
+      say(`${by}เมินใส่${sp(ev.to)}`);
+      bubble(ev.by, 'เมิน!');
+      sfx.play('nope');
+      break;
+    case 'cancelled':
+      say(`การ์ดของ${sp(ev.by)}ไม่มีผล`);
+      break;
+    case 'pass':
+      say(`${by}โบ้ยให้${sp(ev.to)}เล่น ${ev.turns} เทิร์น`);
+      if (ev.to === S.you) toast(`${by}โบ้ยใส่คุณ ต้องเล่น ${ev.turns} เทิร์น`);
+      break;
+    case 'sleep':
+      say(`${by}แกล้งหลับ ไม่ต้องจั่ว`);
+      break;
+    case 'peek':
+      say(`${by}แอบส่องกองจั่ว`);
+      if (ev.cards) openSheet(peekHtml(ev.cards));
+      break;
+    case 'scratch':
+      say(`${by}ตะกุยกองจั่วจนเละ`);
+      break;
+    case 'give':
+      if (ev.to === S.you) flash(ev.card, `${by}ให้คุณ`);
+      say(ev.card ? `${by}ให้${cardName(ev.card)}กับ${sp(ev.to)}` : `${by}ให้การ์ดกับ${sp(ev.to)}`);
+      break;
+    case 'steal':
+      if (mine) flash(ev.card, `ได้จาก ${nameOf(ev.to)}`);
+      else if (ev.to === S.you) toast(`${by}เอา${cardName(ev.card)}ของคุณไป`);
+      say(ev.card ? `${by}ได้${cardName(ev.card)}จาก${sp(ev.to)}` : `${by}หยิบการ์ดของ${sp(ev.to)}ไป 1 ใบ`);
+      break;
+    case 'miss':
+      say(`${by}ไม่ได้อะไรจาก${sp(ev.to)}`);
+      if (mine) toast(ev.card ? `${nameOf(ev.to)} ไม่มี${cardName(ev.card)}` : `${nameOf(ev.to)} ไม่มีการ์ดเหลือแล้ว`);
+      break;
+    case 'pick':
+      if (mine) flash(ev.card, 'เก็บจากกองทิ้ง');
+      say(`${by}เก็บ${cardName(ev.card)}จากกองทิ้ง`);
+      break;
+    case 'bath':
+      say(ev.saved ? `${by}จั่วเจอขัน แต่หนีทัน!` : `${by}จั่วเจอขัน!`);
+      splash(ev);
+      break;
+    case 'hidden':
+      say(`${by}แอบซ่อนขันไว้ในกองแล้ว`);
+      break;
+    case 'out':
+      say(`${by}โดนอาบน้ำ ตกรอบ`);
+      break;
+    case 'left':
+      say(`${by}ออกจากเกม`);
+      break;
+    case 'win':
+      say(`${by}ชนะ!`);
+      sfx.play('win');
+      break;
+  }
+  patch($('#feed'), feedHtml());
+}
+
+// ---------- ห้องรอ ----------
+
+function lobbyHtml() {
+  const host = isHost();
+  const { settings, members } = S;
+  const seg = (key, value, label) =>
+    `<button type="button" class="seg" data-do="set" data-arg="${key}:${value}" data-k="${key}${value}" aria-pressed="${settings[key] === value}" ${host ? '' : 'disabled'}>${label}</button>`;
+  const online = members.filter((m) => m.online).length;
+  return `<header class="bar"><span class="code">${isLocal() ? 'ห้องฝึก' : `ห้อง ${S.code}`}</span><span class="tools">${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
+    ${isLocal() ? '' : `<section class="invite"><p>บอกเลขนี้ให้เพื่อน หรือส่งลิงก์ไปเลย</p><strong>${S.code}</strong>
+      <div class="row">${btn('copy', 'คัดลอกลิงก์')}${navigator.share ? btn('share', 'ส่งให้เพื่อน') : ''}</div></section>`}
+    <section class="seats"><h2>${members.length} จาก ${MAX_PLAYERS} คน</h2>
+      <ul>${members.map((m) => `<li class="${m.online ? '' : 'away'}">${catFace(m.avatar)}
+        <b>${esc(m.name)}</b><small>${[m.id === S.you && 'คุณ', m.id === S.host && 'หัวห้อง', m.bot && 'บอท', !m.online && 'หลุดอยู่', m.wins && `ชนะ ${m.wins}`].filter(Boolean).join(', ')}</small>
+        ${host && m.id !== S.you ? `<button type="button" class="kick" data-do="kick" data-arg="${m.id}" data-k="kick${m.id}" aria-label="เอา ${esc(m.name)} ออก">×</button>` : ''}</li>`).join('')}
+        ${host && members.length < MAX_PLAYERS ? `<li class="add"><button type="button" data-do="bot" data-k="bot"><i>+</i>เพิ่มบอท</button></li>` : ''}</ul></section>
+    <section class="settings"><div><h3>ความยาวเกม</h3><div class="segs">${Object.entries(LENGTHS).map(([k, v]) => seg('length', k, v)).join('')}</div></div>
+      <div><h3>เวลาต่อเทิร์น</h3><div class="segs">${TURN_SECS.map((s) => seg('turnSecs', s, `${s} วิ`)).join('')}</div></div></section>
+    <footer>${host
+      ? btn('start', 'เริ่มเกม', { cls: 'main', off: online < MIN_PLAYERS }) + (online < MIN_PLAYERS ? '<p>ต้องมีอย่างน้อย 2 คน ชวนเพื่อนหรือเพิ่มบอท</p>' : '')
+      : `<p class="wait">รอ ${esc(who(S.host).name)} กดเริ่มเกม</p>`}</footer>`;
+}
+
+const closeX = (action) => `<button type="button" class="closex" data-do="${action}" data-k="x" aria-label="ปิด">×</button>`;
+const tool = (action, label) => `<button type="button" class="tool" data-do="${action}" data-k="${action}">${label}</button>`;
+
+// ---------- โต๊ะเกม ----------
+
+const gameHtml = () => `<div class="game">
+  <header class="bar"><span class="code" id="where"></span><span class="tools">${tool('emotes', 'ส่งเสียง')}<span id="mute"></span>${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
+  <section class="cats" id="cats" aria-label="ผู้เล่น"></section>
+  <section class="table"><div class="piles" id="piles"></div><button type="button" class="feed" id="feed" data-do="log" aria-label="เปิดประวัติการเล่น"></button></section>
+  <section class="panel"><div id="timer"></div><div id="panel" aria-live="polite"></div></section>
+  <section class="hand" id="hand" aria-label="การ์ดของคุณ"></section></div>`;
+
+function render() {
+  if (!S) return;
+  if (screen === 'lobby') return patch($('#lobby'), lobbyHtml());
+  if (screen !== 'game') return;
+  patch($('#where'), isLocal() ? 'ห้องฝึก' : `ห้อง ${S.code}`);
+  patch($('#mute'), tool('mute', sfx.isMuted() ? 'เปิดเสียง' : 'ปิดเสียง'));
+  patch($('#cats'), catsHtml());
+  patch($('#piles'), pilesHtml());
+  patch($('#feed'), feedHtml());
+  patch($('#panel'), panelHtml());
+  patch($('#hand'), handHtml());
+  renderTimer();
+}
+
+let timerKey = '';
+function renderTimer() {
+  const { game: g, total } = S;
+  const ticking = !['over', 'splash'].includes(g.phase);
+  const left = Math.max(0, deadline - performance.now());
+  // เริ่มแถบเวลาใหม่เฉพาะตอนที่กำหนดเวลาเปลี่ยนจริง ไม่ใช่ทุกครั้งที่มีข้อความเข้า
+  const key = ticking ? `${g.stamp}:${Math.round(deadline / 1500)}` : 'none';
+  if (key === timerKey && $('#timer').firstChild) return;
+  timerKey = key;
+  $('#timer').innerHTML = ticking ? `<i style="--from:${left / total};animation-duration:${Math.round(left)}ms"></i>` : '';
+}
+
+function catsHtml() {
+  const g = S.game;
+  const n = g.players.length;
+  return `<ul class="${n > 10 ? 'many' : n > 5 ? 'some' : ''}">${g.players.map((p) => {
+    const { name, avatar } = who(p.id);
+    const seat = S.members.find((m) => m.id === p.id);
+    const turn = g.phase !== 'over' && g.turn === p.id;
+    const canAim = ui.aim && p.alive && p.id !== S.you && p.count > 0;
+    const cls = ['cat', turn && 'turn', !p.alive && 'out', p.id === S.you && 'me', ui.aim && !canAim && 'dim', canAim && 'aim',
+      g.pending?.target === p.id && 'hit', g.favor?.target === p.id && 'hit', p.alive && !seat?.online && 'away'].filter(Boolean).join(' ');
+    const inner = `<span class="ring">${catFace(avatar, !p.alive)}</span><b>${esc(name)}</b>${
+      p.alive ? `<span class="n" aria-label="${p.count} ใบ">${p.count}</span>` : ''}${turn && g.turnsLeft > 1 ? `<span class="x" aria-label="เหลือ ${g.turnsLeft} เทิร์น">×${g.turnsLeft}</span>` : ''}`;
+    return `<li data-id="${p.id}">${canAim
+      ? `<button type="button" class="${cls}" data-do="aim" data-arg="${p.id}" data-k="aim${p.id}">${inner}</button>`
+      : `<div class="${cls}">${inner}</div>`}</li>`;
+  }).join('')}</ul>`;
+}
+
+function pilesHtml() {
+  const g = S.game;
+  if (g.phase === 'over') {
+    const { name, avatar } = who(g.winner);
+    return `<div class="champ">${catFace(avatar)}<h2>${g.winner === S.you ? 'คุณตัวแห้งคนสุดท้าย!' : `${esc(name)} ตัวแห้งคนสุดท้าย!`}</h2></div>`;
+  }
+  const top = g.discard.at(-1);
+  const risk = Math.round((g.baths / Math.max(1, g.deck)) * 100);
+  const myDraw = g.phase === 'play' && g.turn === S.you;
+  return `<div class="pile"><button type="button" class="deck" data-do="draw" data-k="deck" ${myDraw ? '' : 'disabled'} aria-label="กองจั่ว ${g.deck} ใบ"><svg aria-hidden="true"><use href="#dipper"/></svg></button>
+      <p><b>${g.deck} ใบ</b> มีขัน ${g.baths}</p></div>
+    <div class="risk"><strong>${risk}%</strong><span>โอกาสเจอขัน</span></div>
+    <div class="pile">${top ? card(top, { cls: 'top' }) : '<div class="card empty"></div>'}<p>กองทิ้ง</p></div>`;
+}
+
+const feedHtml = () => feed.slice(-2).map((t) => `<span>${esc(t)}</span>`).join('');
+
+function panelHtml() {
+  const g = S.game;
+  const mine = g.turn === S.you;
+  const box = (title, text = '', buttons = '') => `<h2>${title}</h2>${text ? `<p>${text}</p>` : ''}${buttons ? `<div class="row">${buttons}</div>` : ''}`;
+  const name = (id) => esc(nameOf(id));
+  const sub = (id) => esc(subject(id));
+
+  if (g.phase === 'over') {
+    const mePlace = g.out.indexOf(S.you);
+    const text = g.winner === S.you ? 'แมวตัวอื่นเปียกหมดแล้ว' : mePlace >= 0 ? `คุณได้ที่ ${g.players.length - mePlace} จาก ${g.players.length}` : '';
+    return isHost()
+      ? box('จบเกม', text, btn('start', 'เล่นอีกรอบ', { cls: 'main' }) + btn('lobby', 'กลับห้องรอ'))
+      : box('จบเกม', `${text} รอ ${esc(who(S.host).name)} เริ่มรอบใหม่`);
+  }
+
+  if (g.phase === 'pending') {
+    const p = g.pending;
+    const off = p.nopes % 2 === 1;
+    const can = me()?.alive && p.lastBy !== S.you && g.hand.includes('ignore');
+    const label = off ? 'เมินกลับ ให้การ์ดมีผล' : 'เมิน! ยกเลิกการ์ดนี้';
+    return box(`${sub(p.by)}${esc(playText({ ...p, to: p.target }))}`,
+      p.nopes ? (off ? `${sub(p.lastBy)}เมินใส่ การ์ดนี้จะไม่มีผล` : `${sub(p.lastBy)}เมินกลับ การ์ดนี้จะมีผล`) : 'กำลังรอว่ามีใครจะเมินไหม',
+      can ? btn('nope', label, { cls: 'main' }) : '');
+  }
+
+  if (g.phase === 'splash') return box(`${sub(g.splash.by)}จั่วเจอขัน!`);
+
+  if (g.phase === 'favor') {
+    const { by, target } = g.favor;
+    if (target !== S.you) return box(`รอ ${name(target)} เลือกการ์ดให้${esc(sp(by))}`);
+    return ui.sel
+      ? box(`${sub(by)}อ้อนขอการ์ดคุณ`, `ให้${cardName(ui.sel)}ไหม`, btn('give', `ให้${cardName(ui.sel)}`, { cls: 'main' }))
+      : box(`${sub(by)}อ้อนขอการ์ดคุณ`, 'แตะเลือกการ์ดที่จะให้ 1 ใบ');
+  }
+
+  if (g.phase === 'hide') {
+    if (!mine) return box(`${name(g.turn)} กำลังเอาขันไปซ่อนในกอง`, 'ไม่มีใครรู้ว่าซ่อนไว้ตรงไหน');
+    const quick = [[0, 'บนสุด'], [1, 'ใบที่ 2'], [g.deck, 'ล่างสุด']].filter(([p], i, all) => p <= g.deck && all.findIndex(([q]) => q === p) === i);
+    return `<h2>หนีทัน! เอาขันไปซ่อนตรงไหนดี</h2>
+      <div class="hide"><input type="range" id="hidepos" min="0" max="${g.deck}" value="${ui.hidePos}" aria-label="ตำแหน่งที่ซ่อนขัน"><output id="hidelabel">${hideLabel()}</output></div>
+      <div class="row">${quick.map(([p, t]) => btn('hidepos', t, { arg: p })).join('')}${btn('hide', 'ซ่อนตรงนี้', { cls: 'main' })}</div>`;
+  }
+
+  const my = me();
+  if (!my) return box(`ตาของ ${name(g.turn)}`, 'เกมเริ่มไปแล้ว รอบหน้าคุณได้เล่นแน่นอน');
+  if (!my.alive) return box(`ตาของ ${name(g.turn)}`, 'คุณเปียกแล้ว ดูเพื่อนเล่นต่อ หรือส่งเสียงแซวได้');
+
+  if (ui.aim) return box(`แตะเลือกเพื่อนที่จะ${ui.aim.n === 1 ? 'อ้อน' : 'เอาการ์ด'}`, '', btn('cancel', 'ยกเลิก'));
+
+  if (ui.sel) {
+    const t = ui.sel;
+    const n = countOf(t);
+    const c = CARDS[t];
+    const acts = [];
+    if (mine) {
+      if (!c.cat && t !== 'ignore' && t !== 'escape') acts.push(btn('play', `เล่น${c.name}`, { arg: 1, cls: 'main' }));
+      if (n >= 2) acts.push(btn('play', 'ใช้ 2 ใบ สุ่มหยิบ', { arg: 2, cls: c.cat ? 'main' : '' }));
+      if (n >= 3) acts.push(btn('play', 'ใช้ 3 ใบ เจาะจงขอ', { arg: 3 }));
+    }
+    return `${closeX('cancel')}${box(c.name, c.desc, acts.join(''))}`;
+  }
+
+  if (mine) {
+    const kinds = new Set(g.hand).size;
+    return box(g.turnsLeft > 1 ? `ตาคุณแล้ว เหลืออีก ${g.turnsLeft} เทิร์น` : 'ตาคุณแล้ว', 'แตะการ์ดเพื่อเล่นกี่ใบก็ได้ แล้วจั่วเพื่อจบเทิร์น',
+      btn('draw', 'จั่วการ์ด', { cls: 'main' }) + (kinds >= 5 && g.discard.length ? btn('five', 'ใช้ชุด 5 แบบ') : ''));
+  }
+  const alive = g.players.filter((p) => p.alive).map((p) => p.id);
+  const gap = (alive.indexOf(S.you) - alive.indexOf(g.turn) + alive.length) % alive.length;
+  return box(`ตาของ ${name(g.turn)}${g.turnsLeft > 1 ? ` เหลือ ${g.turnsLeft} เทิร์น` : ''}`, gap === 1 ? 'คนต่อไปคือคุณ' : `อีก ${gap} คนจะถึงตาคุณ`);
+}
+
+const hideLabel = () => (ui.hidePos === 0 ? (S.game.turnsLeft > 1 ? 'บนสุด แต่คุณต้องจั่วอีก ระวังเจอเอง' : 'บนสุด คนต่อไปเจอแน่') : ui.hidePos >= S.game.deck ? 'ล่างสุดของกอง' : `ใบที่ ${ui.hidePos + 1} จากบน`);
+
+function handHtml() {
+  const { hand } = S.game;
+  if (!me()?.alive) return '';
+  if (!hand.length) return '<p class="nohand">ไม่มีการ์ดในมือ</p>';
+  return `<div class="cards">${[...new Set(hand)].map((t) =>
+    card(t, {
+      count: countOf(t), tag: 'button', cls: ui.sel === t ? 'on' : '',
+      attrs: `type="button" data-do="sel" data-arg="${t}" data-k="sel${t}" aria-pressed="${ui.sel === t}" aria-label="${cardName(t)} ${countOf(t)} ใบ"`,
+    })).join('')}</div>`;
+}
+
+// ---------- หน้าต่างซ้อน ----------
+
+let lastFocus = null;
+function openSheet(html, opts = {}) {
+  if (!sheet) lastFocus = document.activeElement?.dataset?.k;
+  sheet = opts;
+  $('#sheet').innerHTML = `<div class="backdrop" data-do="close"></div><div class="sheet" role="dialog" aria-modal="true" tabindex="-1">${closeX('close')}${html}</div>`;
+  $('#fx .flash')?.remove();
+  $('#sheet .sheet').focus();
+}
+function closeSheet() {
+  if (!sheet) return;
+  sheet = null;
+  $('#sheet').textContent = '';
+  if (lastFocus) document.querySelector(`[data-k="${lastFocus}"]`)?.focus({ preventScroll: true });
+}
+
+const peekHtml = (cards) => `<h2>ตาแมวเห็นว่า</h2><p>เรียงจากใบบนสุดของกอง มีแค่คุณที่เห็น</p>
+  <div class="spread">${cards.map((c, i) => card(c, { note: i ? `ใบที่ ${i + 1}` : 'บนสุด' })).join('')}</div>${btn('close', 'จำได้แล้ว', { cls: 'main' })}`;
+
+const wantHtml = () => `<h2>อยากได้การ์ดอะไร</h2><p>ถ้าเพื่อนมี เขาต้องให้ ถ้าไม่มีก็อด</p>
+  <div class="grid">${HAND_TYPES.map((t) => card(t, { tag: 'button', attrs: `type="button" data-do="want" data-arg="${t}"` })).join('')}</div>${btn('close', 'ยกเลิก')}`;
+
+function fiveHtml() {
+  const kinds = [...new Set(S.game.hand)];
+  const { set } = ui.five;
+  if (set.length < 5 || !ui.five.ok) {
+    return `<h2>เลือกการ์ด 5 แบบที่จะทิ้ง</h2><p>แลกกับการ์ดใบไหนก็ได้จากกองทิ้ง เลือกแล้ว ${set.length} จาก 5</p>
+      <div class="grid">${kinds.map((t) => card(t, { tag: 'button', cls: set.includes(t) ? 'on' : '', attrs: `type="button" data-do="fivepick" data-arg="${t}" data-k="five${t}" aria-pressed="${set.includes(t)}"` })).join('')}</div>
+      <div class="row">${btn('fiveok', 'เลือกการ์ดที่อยากได้', { cls: 'main', off: set.length !== 5 })}${btn('close', 'ยกเลิก')}</div>`;
+  }
+  return `<h2>เก็บใบไหนจากกองทิ้ง</h2><div class="grid">${[...new Set(S.game.discard)].map((t) => card(t, { tag: 'button', attrs: `type="button" data-do="fivewant" data-arg="${t}"` })).join('')}</div>${btn('close', 'ยกเลิก')}`;
+}
+
+const helpHtml = () => `<h2>วิธีเล่น</h2>
+  <ol><li>ถึงตาคุณ จะเล่นการ์ดกี่ใบก็ได้ หรือไม่เล่นเลยก็ได้</li><li>จบเทิร์นด้วยการจั่ว 1 ใบ</li><li>จั่วเจอขันแล้วไม่มีการ์ดหนีทัน โดนอาบน้ำ ตกรอบ</li><li>คนสุดท้ายที่ตัวแห้งชนะ</li></ol>
+  <p>น้ำข้างหลังยิ่งสูง แปลว่าใบต่อไปยิ่งมีโอกาสเป็นขัน</p>
+  <dl>${['bath', 'escape', 'ignore', 'pass', 'sleep', 'peek', 'scratch', 'beg'].map((t) => `<div>${card(t)}<dt>${cardName(t)}</dt><dd>${CARDS[t].desc}</dd></div>`).join('')}</dl>
+  <h3>ใช้การ์ดเหมือนกันหลายใบ</h3>
+  <ul><li><b>2 ใบเหมือนกัน</b> สุ่มหยิบการ์ดจากมือเพื่อน 1 ใบ</li><li><b>3 ใบเหมือนกัน</b> ขอการ์ดที่ระบุชื่อ ถ้าเพื่อนมีต้องให้</li><li><b>5 ใบไม่ซ้ำแบบ</b> เก็บการ์ดใบไหนก็ได้จากกองทิ้ง</li></ul>
+  ${btn('close', 'เข้าใจแล้ว', { cls: 'main' })}`;
+
+const setupHtml = () => `<h2>เว็บนี้ยังไม่ได้ต่อ Redis</h2><p>ห้องออนไลน์ต้องมีที่เก็บสถานะเกมก่อน ถ้าคุณเป็นเจ้าของเว็บ ทำครั้งเดียวจบ</p>
+  <ol><li>เปิดโปรเจกต์นี้ใน Vercel แล้วไปที่แท็บ Storage</li><li>เลือก Upstash แล้วสร้าง Redis แบบฟรี เชื่อมกับโปรเจกต์นี้</li><li>ไปที่แท็บ Deployments แล้วกด Redeploy</li></ol>
+  <p>ระหว่างนี้ฝึกเล่นกับบอทได้ตามปกติ</p>${btn('close', 'ปิด', { cls: 'main' })}`;
+
+// ---------- เอฟเฟกต์ ----------
+
+function fx(html, ms) {
+  const el = document.createElement('div');
+  el.innerHTML = html;
+  const node = el.firstElementChild;
+  $('#fx').append(node);
+  setTimeout(() => node.remove(), ms);
+  return node;
+}
+
+function flash(type, caption) {
+  $('#fx .flash')?.remove();
+  fx(`<div class="flash"><p>${esc(caption)}</p>${card(type)}</div>`, 1500);
+}
+
+function bubble(id, text) {
+  const spot = document.querySelector(`[data-id="${id}"]`)?.getBoundingClientRect();
+  if (!spot) return;
+  const node = fx(`<div class="bubble">${esc(text)}</div>`, 2400);
+  const x = Math.min(innerWidth - node.offsetWidth - 8, Math.max(8, spot.left + spot.width / 2 - node.offsetWidth / 2));
+  node.style.left = `${x}px`;
+  node.style.top = `${spot.top + spot.height * 0.42}px`;
+  if (text === EMOTES[0]) sfx.play('meow');
+}
+
+function splash({ by, saved }) {
+  const { avatar } = who(by);
+  const name = esc(subject(by));
+  fx(`<div class="splash ${saved ? 'saved' : 'wet'}"><div class="flood"></div>
+    <h2 class="first">${name}จั่วเจอขัน!</h2>
+    <div class="victim"><svg class="pour" aria-hidden="true"><use href="#dipper"/></svg>${catFace(avatar, false, 'face dry')}${catFace(avatar, !saved, 'face after')}</div>
+    <h2 class="then">${saved ? `${name}หนีทัน!` : `${name}โดนอาบน้ำ!`}</h2></div>`, 3100);
+  sfx.play('alarm');
+  sfx.play(saved ? 'safe' : 'splash');
+  if (by === S.you) navigator.vibrate?.(saved ? [80, 60, 80] : [300]);
+}
+
+// ---------- ปุ่มทั้งหมด ----------
+
+const act = (msg) => net.send({ type: 'act', stamp: S.game.stamp, ...msg });
+const aimable = () => S.game.players.some((p) => p.alive && p.id !== S.you && p.count > 0);
+
+function startAim(aim) {
+  if (!aimable()) return toast('เพื่อนไม่มีการ์ดเหลือให้เอาแล้ว');
+  ui.aim = aim;
+  render();
+}
+
+const DO = {
+  create: () => takeProfile() && connect(OnlineNet, { type: 'create', ...profile }),
+  join: (code) => takeProfile() && joinRoom(code),
+  solo: () => takeProfile() && connect(LocalNet, { ...profile, bots: 3 }),
+  avatar() {
+    profile.avatar = (profile.avatar + 1) % AVATARS;
+    write('localStorage', 'me', profile);
+    $('#myface').innerHTML = catFace(profile.avatar);
+  },
+  help: () => openSheet(helpHtml()),
+  close: () => closeSheet(),
+  leave: () => openSheet(`<h2>ออกจากห้องนี้ไหม</h2><p>${S.game && S.game.phase !== 'over' && me()?.alive ? 'ถ้าออกตอนนี้ คุณจะตกรอบทันที' : 'กลับเข้ามาใหม่ได้ด้วยเลขห้องเดิม'}</p>
+    <div class="row">${btn('quit', 'ออกจากห้อง', { cls: 'main' })}${btn('close', 'อยู่ต่อ')}</div>`),
+  quit() {
+    net.send({ type: 'leave' });
+    write('localStorage', 'seat', null);
+    history.replaceState(null, '', location.pathname);
+    goHome();
+  },
+  async copy() {
+    const url = `${location.origin}/?r=${S.code}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast('คัดลอกลิงก์แล้ว ส่งให้เพื่อนได้เลย');
+    } catch {
+      openSheet(`<h2>ลิงก์ห้อง</h2><p>กดค้างที่ลิงก์เพื่อคัดลอก</p><p class="url">${esc(url)}</p>${btn('close', 'ปิด')}`);
+    }
+  },
+  share: () => navigator.share({ title: 'แมวไม่อาบน้ำ', text: `มาเล่นแมวไม่อาบน้ำกัน ห้อง ${S.code}`, url: `${location.origin}/?r=${S.code}` }).catch(() => {}),
+  bot: () => net.send({ type: 'bot' }),
+  kick: (id) => net.send({ type: 'kick', id }),
+  set(arg) {
+    const [key, value] = arg.split(':');
+    net.send({ type: 'settings', [key]: key === 'turnSecs' ? Number(value) : value });
+  },
+  start: () => net.send({ type: 'start' }),
+  lobby: () => net.send({ type: 'lobby' }),
+
+  mute() {
+    sfx.toggleMute();
+    render();
+  },
+  emotes: () => openSheet(`<h2>ส่งเสียงบอกเพื่อน</h2><div class="row emotes">${EMOTES.map((e, i) => btn('emote', e, { arg: i })).join('')}</div>`),
+  emote(i) {
+    net.send({ type: 'emote', e: Number(i) });
+    closeSheet();
+  },
+  log: () => openSheet(`<h2>เกิดอะไรขึ้นบ้าง</h2><ol class="log">${feed.map((t) => `<li>${esc(t)}</li>`).reverse().join('')}</ol>${btn('close', 'ปิด')}`),
+
+  sel(t) {
+    ui.aim = null;
+    ui.sel = ui.sel === t ? null : t;
+    render();
+  },
+  cancel() {
+    ui.sel = ui.aim = null;
+    render();
+  },
+  draw() {
+    ui.sel = null;
+    act({ a: 'draw' });
+  },
+  nope: () => act({ a: 'nope' }),
+  give() {
+    act({ a: 'give', card: ui.sel });
+    ui.sel = null;
+  },
+  play(n) {
+    const move = { card: ui.sel, n: Number(n) };
+    if (move.n === 3) {
+      ui.aim = move;
+      openSheet(wantHtml(), { turnOnly: true });
+    } else if (move.n === 2 || move.card === 'beg') startAim(move);
+    else {
+      act({ a: 'play', ...move });
+      ui.sel = null;
+    }
+  },
+  want(t) {
+    closeSheet();
+    startAim({ card: ui.sel, n: 3, want: t });
+  },
+  aim(id) {
+    act({ a: 'play', ...ui.aim, target: id });
+    ui.sel = ui.aim = null;
+  },
+  five() {
+    const kinds = [...new Set(S.game.hand)];
+    ui.five = { set: kinds.length === 5 ? kinds : [], ok: false };
+    openSheet(fiveHtml(), { turnOnly: true });
+  },
+  fivepick(t) {
+    const { set } = ui.five;
+    if (set.includes(t)) ui.five.set = set.filter((x) => x !== t);
+    else if (set.length < 5) set.push(t);
+    openSheet(fiveHtml(), { turnOnly: true });
+  },
+  fiveok() {
+    ui.five.ok = true;
+    openSheet(fiveHtml(), { turnOnly: true });
+  },
+  fivewant(t) {
+    act({ a: 'play', set: ui.five.set, want: t });
+    closeSheet();
+  },
+  hidepos(p) {
+    ui.hidePos = Number(p);
+    $('#hidepos').value = p;
+    $('#hidelabel').textContent = hideLabel();
+  },
+  hide: () => act({ a: 'hide', pos: ui.hidePos }),
+};
+
+document.addEventListener('click', (e) => {
+  sfx.unlock();
+  const el = e.target.closest('[data-do]');
+  if (el && !el.disabled) DO[el.dataset.do](el.dataset.arg);
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'hidepos') {
+    ui.hidePos = Number(e.target.value);
+    $('#hidelabel').textContent = hideLabel();
+  }
+  if (e.target.id === 'code') e.target.value = e.target.value.replace(/\D/g, '');
+});
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const code = $('#code').value;
+  if (!/^\d{5}$/.test(code)) return toast('เลขห้องมี 5 หลัก');
+  if (takeProfile()) joinRoom(code);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (sheet) {
+      ui.aim = null;
+      closeSheet();
+    } else if (screen === 'game') DO.cancel();
+  }
+  if (e.key === 'Tab' && sheet) {
+    const stops = [...document.querySelectorAll('#sheet button:not(:disabled)')];
+    const edge = e.shiftKey ? stops[0] : stops.at(-1);
+    if (document.activeElement === edge || !$('#sheet').contains(document.activeElement)) {
+      e.preventDefault();
+      (e.shiftKey ? stops.at(-1) : stops[0])?.focus();
+    }
+  }
+});
+
+// ---------- เริ่ม ----------
+
+const seat = SOLO ? null : read('sessionStorage', 'seat');
+$('#sprite').innerHTML = sprite();
+goHome();
+// รีเฟรชหน้าในแท็บเดิม: กลับเข้าที่นั่งเดิมให้เลย
+if (seat && (!linkCode || linkCode === seat.code)) {
+  connect(OnlineNet, { type: 'join', ...profile, code: seat.code, token: seat.token, resume: true });
+}

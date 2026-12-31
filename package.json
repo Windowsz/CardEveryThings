@@ -1,0 +1,19 @@
+{
+  "name": "maew-mai-ab-nam",
+  "version": "1.0.0",
+  "description": "แมวไม่อาบน้ำ - เกมการ์ดออนไลน์เล่นพร้อมกันได้ 2-15 คน",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node scripts/dev.js",
+    "dev": "node --watch scripts/dev.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "ioredis": "^6.2.0",
+    "ws": "^8.23.4"
+  }
+}

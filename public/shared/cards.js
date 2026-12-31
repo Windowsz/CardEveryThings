@@ -1,0 +1,62 @@
+// รายละเอียดการ์ดทั้งหมด อยากเปลี่ยนชื่อหรือคำอธิบายการ์ด แก้ที่ไฟล์นี้ที่เดียว
+export const MAX_PLAYERS = 15;
+export const MIN_PLAYERS = 2;
+
+// perDeck = จำนวนใบต่อ 1 สำรับ (ใช้ 1 สำรับต่อผู้เล่น 5 คน)
+export const CARDS = {
+  escape: {
+    name: 'หนีทัน',
+    desc: 'รอดจากการโดนอาบน้ำ 1 ครั้ง แล้วเอาขันไปซ่อนในกองตรงไหนก็ได้ เกมใช้ให้เองตอนจั่วเจอขัน',
+  },
+  ignore: {
+    name: 'เมิน',
+    desc: 'ยกเลิกการ์ดที่คนอื่นเพิ่งเล่น ใช้ได้แม้ไม่ใช่ตาคุณ และเมินซ้อนเมินได้',
+    perDeck: 5,
+  },
+  pass: {
+    name: 'โบ้ย',
+    desc: 'จบเทิร์นโดยไม่ต้องจั่ว คนถัดไปต้องเล่นแทน 2 เทิร์น',
+    perDeck: 4,
+  },
+  sleep: {
+    name: 'แกล้งหลับ',
+    desc: 'จบเทิร์นนี้โดยไม่ต้องจั่ว',
+    perDeck: 4,
+  },
+  peek: {
+    name: 'ตาแมว',
+    desc: 'แอบส่องการ์ด 3 ใบบนสุดของกองจั่ว',
+    perDeck: 5,
+  },
+  scratch: {
+    name: 'ตะกุย',
+    desc: 'สับกองจั่วใหม่ทั้งกอง',
+    perDeck: 4,
+  },
+  beg: {
+    name: 'อ้อน',
+    desc: 'เลือกเพื่อน 1 คน เขาต้องเลือกการ์ดให้คุณ 1 ใบ',
+    perDeck: 4,
+  },
+  siam: { name: 'วิเชียรมาศ', cat: true, perDeck: 4 },
+  korat: { name: 'สีสวาด', cat: true, perDeck: 4 },
+  manee: { name: 'ขาวมณี', cat: true, perDeck: 4 },
+  copper: { name: 'ศุภลักษณ์', cat: true, perDeck: 4 },
+  konja: { name: 'โกนจา', cat: true, perDeck: 4 },
+  bath: {
+    name: 'อาบน้ำ!',
+    desc: 'จั่วเจอแล้วไม่มีการ์ดหนีทัน เปียกและตกรอบทันที',
+  },
+};
+
+const CAT_DESC = 'แมวไทย ใช้เดี่ยวๆ ไม่ได้ ต้องมีเหมือนกัน 2 ใบขึ้นไป';
+for (const c of Object.values(CARDS)) if (c.cat) c.desc = CAT_DESC;
+
+export const TYPES = Object.keys(CARDS);
+// การ์ดทุกแบบที่อยู่ในมือได้ (ทุกแบบยกเว้นขันอาบน้ำ)
+export const HAND_TYPES = TYPES.filter((t) => t !== 'bath');
+
+export const EMOTES = ['เมี้ยว!', '555', 'ฝากไว้ก่อนเถอะ', 'รอดแล้ว!', 'เร็วๆ หน่อย', 'ขอโทษน้า'];
+
+export const LENGTHS = { quick: 'เร็ว', normal: 'ปกติ' };
+export const TURN_SECS = [15, 30, 60];

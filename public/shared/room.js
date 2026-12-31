@@ -1,0 +1,348 @@
+// ห้องเกม: ข้อมูลธรรมดา + ฟังก์ชันที่แก้ข้อมูลนั้น ไม่มีตัวจับเวลาหรือเครือข่ายในไฟล์นี้
+// ทุกฟังก์ชันรับ now เข้ามา เพื่อให้เครื่องไหนก็เดินเกมต่อจากเครื่องอื่นได้
+import { EMOTES, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS } from './cards.js';
+import { Game, RuleError, secureRandom } from './engine.js';
+import { BOT_NAMES, decide, wantsNope } from './bots.js';
+
+const SEC = 1000;
+const PHASE_MS = { pending: 4 * SEC, splash: 3.2 * SEC, favor: 25 * SEC, hide: 25 * SEC };
+const OFFLINE_ACTOR_MS = 8 * SEC; // คนที่หลุดไปได้เวลาแค่นี้ เพื่อนจะได้ไม่ต้องรอนาน
+const RETURN_MS = 12 * SEC; // กลับมาทันตอนเป็นตาตัวเอง ได้เวลาอย่างน้อยเท่านี้
+const SEEN_TIMEOUT = 75 * SEC;
+const HOST_AWAY = 60 * SEC;
+const LOBBY_AWAY = 5 * 60 * SEC;
+
+const uid = () => globalThis.crypto.randomUUID().replaceAll('-', '');
+
+export function hydrate(data) {
+  return { ...data, game: data.game && Game.from(data.game) };
+}
+
+export function createRoom(code) {
+  return {
+    code,
+    v: 0,
+    hostId: null,
+    settings: { length: 'normal', turnSecs: 30 },
+    members: [],
+    roster: {}, // ชื่อกับหน้าแมวของคนที่เล่นรอบนี้ (เผื่อเขาออกไปกลางเกม)
+    game: null,
+    clock: { stamp: 0, deadline: 0, total: 0 },
+    bots: { stamp: 0, plan: [], memo: {}, played: {} },
+    events: [],
+  };
+}
+
+const memberOf = (room, id) => room.members.find((m) => m.id === id);
+const humans = (room) => room.members.filter((m) => !m.bot);
+const inGame = (room) => Boolean(room.game && room.game.phase !== 'over');
+
+function cleanName(raw) {
+  const name = String(raw ?? '')
+    .normalize('NFC')
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return [...name].slice(0, 14).join('');
+}
+
+function uniqueName(room, wanted, ownId = null) {
+  const taken = new Set(room.members.filter((m) => m.id !== ownId).map((m) => m.name));
+  if (!taken.has(wanted)) return wanted;
+  for (let i = 2; ; i++) if (!taken.has(`${wanted} ${i}`)) return `${wanted} ${i}`;
+}
+
+function freeAvatar(room, wanted) {
+  const taken = new Set(room.members.map((m) => m.avatar));
+  const all = Array.from({ length: MAX_PLAYERS }, (_, i) => i);
+  if (all.includes(wanted) && !taken.has(wanted)) return wanted;
+  const free = all.filter((i) => !taken.has(i));
+  return free[Math.floor(secureRandom() * free.length)];
+}
+
+function addMember(room, { name, avatar, bot = false, sid = null }, now) {
+  if (room.members.length >= MAX_PLAYERS) throw new RuleError(`ห้องเต็มแล้ว (${MAX_PLAYERS} คน)`);
+  const member = {
+    id: `p${uid().slice(0, 8)}`,
+    token: bot ? null : uid(),
+    name: uniqueName(room, name),
+    avatar: freeAvatar(room, avatar),
+    bot,
+    sid,
+    online: true,
+    seen: now,
+    wins: 0,
+  };
+  room.members.push(member);
+  return member;
+}
+
+/** เข้าห้อง หรือกลับเข้าที่เดิมถ้ามี token */
+export function join(room, { name, avatar, token, sid, resume }, now) {
+  const wasEmpty = !humans(room).some((m) => m.online);
+  let member = token ? room.members.find((m) => m.token === token) : null;
+  // เปิดแท็บใหม่ในเครื่องเดิมขณะที่แท็บเก่ายังเล่นอยู่ = ผู้เล่นคนใหม่
+  if (member?.online && !resume) member = null;
+  if (member) {
+    Object.assign(member, { sid, online: true, seen: now });
+  } else {
+    const clean = cleanName(name);
+    if (!clean) throw new RuleError('ใส่ชื่อก่อนนะ');
+    member = addMember(room, { name: clean, avatar, sid }, now);
+    if (inGame(room)) room.events.push({ t: 'waiting', name: member.name, only: null });
+  }
+  room.hostId ??= member.id;
+  if (wasEmpty) resumeClock(room, now);
+  else if (room.game?.actor() === member.id) {
+    room.clock.deadline = Math.max(room.clock.deadline, now + RETURN_MS);
+  }
+  return member;
+}
+
+/** ไม่มีคนจริงออนไลน์ = เกมหยุดรอ พอมีคนกลับมาก็เริ่มจับเวลาช่วงนั้นใหม่ */
+function resumeClock(room, now) {
+  room.clock.stamp = 0;
+  room.bots.stamp = 0;
+  settle(room, now);
+}
+
+export function disconnect(room, id, sid, now) {
+  const member = memberOf(room, id);
+  if (!member || member.sid !== sid || !member.online) return false;
+  goOffline(room, member, now);
+  return true;
+}
+
+function goOffline(room, member, now) {
+  member.online = false;
+  member.seen = now;
+  if (room.game?.actor() === member.id) {
+    room.clock.deadline = Math.min(room.clock.deadline, now + OFFLINE_ACTOR_MS);
+  }
+}
+
+/** เรียกเป็นระยะ บอกว่าใครยังต่ออยู่ คืนค่า true ถ้ามีอะไรที่ผู้เล่นควรเห็น */
+export function touch(room, ids, now) {
+  let visible = false;
+  for (const m of humans(room)) {
+    if (ids.includes(m.id)) {
+      m.seen = now;
+      visible ||= !m.online;
+      m.online = true;
+    } else if (m.online && now - m.seen > SEEN_TIMEOUT) {
+      goOffline(room, m, now);
+      visible = true;
+    }
+  }
+  if (!inGame(room)) {
+    const gone = humans(room).filter((m) => !m.online && now - m.seen > LOBBY_AWAY);
+    for (const m of gone) {
+      remove(room, m.id);
+      visible = true;
+    }
+  }
+  const host = memberOf(room, room.hostId);
+  if (!host || (!host.online && now - host.seen > HOST_AWAY)) {
+    const next = humans(room).find((m) => m.online);
+    if (next && next.id !== room.hostId) {
+      room.hostId = next.id;
+      visible = true;
+    }
+  }
+  return visible;
+}
+
+function remove(room, id) {
+  if (inGame(room)) room.game.forfeit(id);
+  room.members = room.members.filter((m) => m.id !== id);
+  if (room.hostId === id) {
+    const rest = humans(room);
+    room.hostId = (rest.find((m) => m.online) ?? rest[0])?.id ?? null;
+  }
+}
+
+/** คำสั่งจากผู้เล่น ผิดกติกาจะ throw RuleError และห้องไม่เปลี่ยน */
+export function command(room, id, msg, now) {
+  const me = memberOf(room, id);
+  if (!me) throw new RuleError('คุณไม่ได้อยู่ในห้องนี้แล้ว');
+  const hostOnly = () => {
+    if (room.hostId !== id) throw new RuleError('เฉพาะหัวห้องเท่านั้น');
+  };
+  const betweenGames = () => {
+    if (inGame(room)) throw new RuleError('รอเกมนี้จบก่อนนะ');
+  };
+
+  switch (msg.type) {
+    case 'act':
+      act(room, id, msg);
+      break;
+    case 'emote':
+      if (!Number.isInteger(msg.e) || !EMOTES[msg.e]) return;
+      room.events.push({ t: 'emote', by: id, e: msg.e, only: null });
+      break;
+    case 'leave':
+      remove(room, id);
+      break;
+    case 'start': {
+      hostOnly();
+      betweenGames();
+      const ready = room.members.filter((m) => m.online);
+      if (ready.length < MIN_PLAYERS) throw new RuleError('ต้องมีอย่างน้อย 2 คน ชวนเพื่อนหรือเพิ่มบอทก่อนนะ');
+      room.game = new Game(ready.map((m) => m.id), { length: room.settings.length });
+      room.roster = Object.fromEntries(
+        ready.map(({ id: pid, name, avatar, bot }) => [pid, { name, avatar, bot }]),
+      );
+      room.clock.stamp = 0;
+      room.bots = { stamp: 0, plan: [], memo: {}, played: {} };
+      break;
+    }
+    case 'lobby':
+      hostOnly();
+      betweenGames();
+      room.game = null;
+      break;
+    case 'settings':
+      hostOnly();
+      betweenGames();
+      if (Object.hasOwn(LENGTHS, msg.length)) room.settings.length = msg.length;
+      if (TURN_SECS.includes(msg.turnSecs)) room.settings.turnSecs = msg.turnSecs;
+      break;
+    case 'bot': {
+      hostOnly();
+      betweenGames();
+      const used = new Set(room.members.map((m) => m.name));
+      const names = BOT_NAMES.filter((n) => !used.has(n));
+      const name = names[Math.floor(secureRandom() * names.length)] ?? 'บอท';
+      addMember(room, { name, bot: true }, now);
+      break;
+    }
+    case 'kick':
+      hostOnly();
+      betweenGames();
+      if (msg.id !== id) remove(room, msg.id);
+      break;
+    default:
+      throw new RuleError('ไม่รู้จักคำสั่งนี้');
+  }
+  settle(room, now);
+}
+
+function act(room, id, msg) {
+  const { game } = room;
+  if (!inGame(room)) throw new RuleError('เกมยังไม่เริ่ม');
+  // กดสองครั้งติดกัน หรือกดพร้อมเพื่อน: สิ่งที่เห็นบนจอเก่าไปแล้ว ไม่ควรมีผล
+  if (msg.stamp !== game.stamp) {
+    throw new RuleError(msg.a === 'nope' ? 'ช้าไปนิด มีคนกดไปก่อนแล้ว' : 'เกมเดินไปแล้ว ลองดูใหม่อีกที');
+  }
+  switch (msg.a) {
+    case 'draw':
+      return game.draw(id);
+    case 'play':
+      return game.play(id, msg);
+    case 'nope':
+      return game.nope(id);
+    case 'give':
+      return game.give(id, msg.card);
+    case 'hide':
+      return game.hide(id, msg.pos);
+    default:
+      throw new RuleError('ไม่รู้จักคำสั่งนี้');
+  }
+}
+
+/** เวลาที่ห้องนี้ต้องเดินต่อเอง (null = ไม่มีอะไรต้องรอ) */
+export function wakeAt(room) {
+  if (!inGame(room)) return null;
+  return Math.min(room.clock.deadline, ...room.bots.plan.map((p) => p.at));
+}
+
+/** เดินเกมต่อเมื่อถึงเวลา คืนค่า true ถ้ามีอะไรเปลี่ยน */
+export function step(room, now) {
+  if (!inGame(room)) return false;
+  const { game, bots } = room;
+  const due = bots.plan.find((p) => p.at <= now);
+  if (due) {
+    bots.plan = bots.plan.filter((p) => p !== due);
+    try {
+      runBot(room, due);
+    } catch (err) {
+      if (!(err instanceof RuleError)) throw err;
+      // บอทเลือกพลาด: ปล่อยให้หมดเวลาแล้วเกมเดินต่อเอง
+    }
+  } else if (now >= room.clock.deadline) {
+    game.tick();
+  } else return false;
+  settle(room, now);
+  return true;
+}
+
+function runBot(room, { id, nope }) {
+  const { game, bots } = room;
+  if (nope) return game.nope(id);
+  if (game.actor() !== id) return;
+  const mv = decide(game.view(id), id, bots.memo[id], bots.played[id] ?? 0, secureRandom);
+  bots.played[id] = mv.a === 'play' ? (bots.played[id] ?? 0) + 1 : 0;
+  act(room, id, { ...mv, stamp: game.stamp });
+}
+
+/** หลังเกมเปลี่ยน: เก็บเหตุการณ์ ตั้งเวลาใหม่ และวางแผนให้บอท */
+function settle(room, now) {
+  const { game, clock, bots } = room;
+  if (!game) return;
+  for (const ev of game.drainEvents()) {
+    room.events.push(ev);
+    if (ev.t === 'peek' && room.roster[ev.by]?.bot) {
+      bots.memo[ev.by] = { rev: game.deckRev, top: ev.only[ev.by].cards[0] };
+    }
+    if (ev.t === 'win') {
+      const champ = memberOf(room, ev.by);
+      if (champ) champ.wins++;
+    }
+  }
+  if (game.phase === 'over') {
+    bots.plan = [];
+    return;
+  }
+  if (clock.stamp !== game.stamp) {
+    const actor = memberOf(room, game.actor());
+    let total = PHASE_MS[game.phase] ?? room.settings.turnSecs * SEC;
+    if (actor && !actor.bot && !actor.online) total = Math.min(total, OFFLINE_ACTOR_MS);
+    Object.assign(clock, { stamp: game.stamp, total, deadline: now + total });
+  }
+  if (bots.stamp !== game.stamp) {
+    bots.stamp = game.stamp;
+    bots.plan = planBots(room, now);
+  }
+}
+
+function planBots(room, now) {
+  const { game, roster } = room;
+  const wait = (min, spread) => now + min + secureRandom() * spread;
+  if (game.phase === 'pending') {
+    return game.alive
+      .filter((id) => roster[id]?.bot && wantsNope(game.view(id), id, secureRandom))
+      .map((id) => ({ id, nope: true, at: wait(1000, 1800) }));
+  }
+  const actor = game.actor();
+  return actor && roster[actor]?.bot ? [{ id: actor, at: wait(1100, 1100) }] : [];
+}
+
+/** ข้อความสถานะทั้งหมดที่ส่งให้ผู้เล่นคนหนึ่ง ไม่มี token หรือไพ่คนอื่นหลุดไป */
+export function viewFor(room, id, now) {
+  const { game } = room;
+  return {
+    type: 'state',
+    you: id,
+    code: room.code,
+    host: room.hostId,
+    settings: room.settings,
+    members: room.members.map((m) => ({
+      id: m.id, name: m.name, avatar: m.avatar, bot: m.bot, online: m.online, wins: m.wins,
+    })),
+    roster: game ? room.roster : {},
+    game: game && game.view(id),
+    left: game ? Math.max(0, room.clock.deadline - now) : 0,
+    total: room.clock.total,
+    events: room.events.map(({ only, ...ev }) => ({ ...ev, ...only?.[id] })),
+  };
+}

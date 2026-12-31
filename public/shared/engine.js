@@ -1,0 +1,403 @@
+// กติกาเกมล้วนๆ ไม่มีเครือข่าย ไม่มีตัวจับเวลา ใช้ร่วมกันทั้งเซิร์ฟเวอร์และเบราว์เซอร์
+import { CARDS, HAND_TYPES, MAX_PLAYERS, MIN_PLAYERS } from './cards.js';
+
+const HAND_SIZE = 7;
+
+/** เล่นผิดกติกา ข้อความนี้ส่งให้ผู้เล่นเห็นได้เลย */
+export class RuleError extends Error {}
+
+const need = (ok, msg) => {
+  if (!ok) throw new RuleError(msg);
+};
+
+export function secureRandom() {
+  return globalThis.crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+}
+
+export function shuffle(list, rand) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+/** จำนวนการ์ดปลอดภัยสูงสุดในกองจั่ว ยิ่งน้อยเกมยิ่งจบเร็ว */
+function safeCap(players, length) {
+  return length === 'quick' ? Math.max(6, Math.ceil(players * 1.5)) : Math.max(20, players * 3);
+}
+
+/**
+ * ช่วงของเกม (phase)
+ *  play    เจ้าของเทิร์นเลือกเล่นการ์ดหรือจั่ว
+ *  pending มีการ์ดเพิ่งถูกเล่น รอว่าจะมีใครเมินไหม
+ *  favor   คนโดนอ้อนกำลังเลือกการ์ดให้
+ *  splash  จั่วเจอขัน กำลังโชว์ให้ทุกคนลุ้น
+ *  hide    หนีทัน กำลังเลือกที่ซ่อนขัน
+ *  over    จบเกม
+ *
+ * stamp เพิ่มทุกครั้งที่ต้องเริ่มจับเวลาใหม่ และใช้กันการกดซ้ำหรือกดชนกัน
+ */
+export class Game {
+  constructor(ids, { length = 'normal', rand = secureRandom } = {}) {
+    if (ids.length < MIN_PLAYERS || ids.length > MAX_PLAYERS) {
+      throw new RuleError(`ต้องมีผู้เล่น ${MIN_PLAYERS}-${MAX_PLAYERS} คน`);
+    }
+    this.rand = rand;
+    this.order = shuffle([...ids], rand);
+    this.hands = {};
+    this.alive = [...ids];
+    this.out = []; // ลำดับคนตกรอบ คนแรกตกก่อน
+    this.discard = [];
+    this.events = [];
+    this.stamp = 1;
+    this.phase = 'play';
+    this.pending = null;
+    this.favor = null;
+    this.splash = null;
+    this.winner = null;
+
+    const n = ids.length;
+    const pool = [];
+    const decks = Math.ceil(n / 5);
+    for (const [type, card] of Object.entries(CARDS)) {
+      for (let i = 0; i < (card.perDeck ?? 0) * decks; i++) pool.push(type);
+    }
+    shuffle(pool, rand);
+    for (const id of this.order) {
+      this.hands[id] = ['escape', ...pool.splice(0, HAND_SIZE)];
+    }
+    const spareEscapes = n <= 4 ? 2 : Math.ceil(n / 5);
+    this.deck = [
+      ...pool.slice(0, safeCap(n, length)),
+      ...Array(spareEscapes).fill('escape'),
+      ...Array(n - 1).fill('bath'),
+    ];
+    shuffle(this.deck, rand); // deck[0] คือใบบนสุด
+
+    this.turn = this.order[0];
+    this.turnsLeft = 1;
+    this.passed = false; // เทิร์นนี้ได้มาจากการโดนโบ้ยหรือเปล่า
+    this.deckRev = 0; // เปลี่ยนทุกครั้งที่กองจั่วเปลี่ยน ใช้ดูว่าสิ่งที่แอบส่องมายังจริงอยู่ไหม
+    this.emit('start', { by: this.turn });
+  }
+
+  // เกมทั้งเกมเป็นข้อมูลธรรมดา แปลงเป็น JSON เก็บใน Redis แล้วปลุกกลับมาเล่นต่อได้
+  toJSON() {
+    const { rand, events, ...data } = this;
+    return data;
+  }
+
+  static from(data, rand = secureRandom) {
+    return Object.assign(Object.create(Game.prototype), data, { rand, events: [] });
+  }
+
+  /** only = ข้อมูลลับที่เห็นเฉพาะบางคน {playerId: {...}} */
+  emit(t, data = {}, only = null) {
+    this.events.push({ t, ...data, only });
+  }
+
+  drainEvents() {
+    return this.events.splice(0);
+  }
+
+  hand(id) {
+    return this.hands[id] ?? [];
+  }
+
+  bathsInDeck() {
+    return this.deck.filter((c) => c === 'bath').length;
+  }
+
+  nextAlive(from) {
+    const i = this.order.indexOf(from);
+    for (let k = 1; k <= this.order.length; k++) {
+      const id = this.order[(i + k) % this.order.length];
+      if (this.alive.includes(id)) return id;
+    }
+    return null;
+  }
+
+  take(id, type) {
+    const hand = this.hand(id);
+    const i = hand.indexOf(type);
+    if (i < 0) return false;
+    hand.splice(i, 1);
+    return true;
+  }
+
+  setPhase(phase) {
+    this.phase = phase;
+    this.stamp++;
+  }
+
+  // ---------- สิ่งที่ผู้เล่นทำได้ ----------
+
+  play(id, { card, n = 1, target = null, want = null, set = null }) {
+    need(this.phase === 'play' && this.turn === id, 'ยังไม่ถึงตาคุณ');
+    let kind;
+    let cards;
+    if (set) {
+      kind = 'five';
+      need(Array.isArray(set) && set.length === 5 && new Set(set).size === 5, 'ต้องเลือกการ์ด 5 แบบที่ไม่ซ้ำกัน');
+      need(this.discard.includes(want), 'ไม่มีการ์ดใบนั้นในกองทิ้ง');
+      cards = [...set];
+    } else {
+      need(HAND_TYPES.includes(card), 'ไม่รู้จักการ์ดใบนี้');
+      need([1, 2, 3].includes(n), 'เล่นได้ทีละ 1-3 ใบ');
+      cards = Array(n).fill(card);
+      if (n === 1) {
+        need(card !== 'ignore', 'เมินใช้ได้ตอนมีคนเล่นการ์ดเท่านั้น');
+        need(card !== 'escape', 'หนีทันจะถูกใช้เองตอนจั่วเจอขัน');
+        need(!CARDS[card].cat, 'การ์ดแมวต้องใช้ 2 ใบขึ้นไป');
+        kind = card;
+      } else {
+        kind = n === 2 ? 'pair' : 'triple';
+      }
+    }
+    const count = (t) => this.hand(id).filter((c) => c === t).length;
+    for (const t of new Set(cards)) {
+      need(count(t) >= cards.filter((c) => c === t).length, 'คุณมีการ์ดไม่พอ');
+    }
+    if (kind === 'triple') need(HAND_TYPES.includes(want), 'เลือกก่อนว่าอยากได้การ์ดอะไร');
+    const aimed = ['beg', 'pair', 'triple'].includes(kind);
+    if (aimed) {
+      need(target !== id && this.alive.includes(target), 'เลือกเพื่อนที่ยังอยู่ในเกม');
+      need(this.hand(target).length > 0, 'คนนี้ไม่มีการ์ดเหลือแล้ว');
+    }
+
+    for (const c of cards) {
+      this.take(id, c);
+      this.discard.push(c);
+    }
+    this.pending = {
+      kind,
+      by: id,
+      cards,
+      target: aimed ? target : null,
+      want: kind === 'triple' || kind === 'five' ? want : null,
+      nopes: 0,
+      lastBy: id,
+    };
+    this.setPhase('pending');
+    const { target: to, want: w } = this.pending;
+    this.emit('play', { by: id, kind, cards, to, want: w });
+  }
+
+  nope(id) {
+    need(this.phase === 'pending', 'ไม่มีอะไรให้เมินแล้ว');
+    need(this.alive.includes(id), 'คุณตกรอบแล้ว');
+    need(this.pending.lastBy !== id, 'เมินการ์ดตัวเองไม่ได้');
+    need(this.take(id, 'ignore'), 'คุณไม่มีการ์ดเมิน');
+    this.discard.push('ignore');
+    this.pending.nopes++;
+    this.emit('nope', { by: id, to: this.pending.lastBy, kind: this.pending.kind });
+    this.pending.lastBy = id;
+    this.setPhase('pending');
+  }
+
+  draw(id) {
+    need(this.phase === 'play' && this.turn === id, 'ยังไม่ถึงตาคุณ');
+    const card = this.deck.shift();
+    this.deckRev++;
+    if (card !== 'bath') {
+      this.hand(id).push(card);
+      this.emit('draw', { by: id }, { [id]: { card } });
+      this.endTurn();
+      return;
+    }
+    const saved = this.take(id, 'escape');
+    if (saved) this.discard.push('escape');
+    this.splash = { by: id, saved };
+    this.setPhase('splash');
+    this.emit('bath', { by: id, saved });
+  }
+
+  /** pos 0 = บนสุด, deck.length = ล่างสุด */
+  hide(id, pos) {
+    need(this.phase === 'hide' && this.turn === id, 'ตอนนี้ซ่อนขันไม่ได้');
+    need(Number.isInteger(pos) && pos >= 0 && pos <= this.deck.length, 'ตำแหน่งไม่ถูกต้อง');
+    this.deck.splice(pos, 0, 'bath');
+    this.deckRev++;
+    this.emit('hidden', { by: id });
+    this.endTurn();
+  }
+
+  give(id, card) {
+    need(this.phase === 'favor' && this.favor.target === id, 'ตอนนี้ไม่มีใครขอการ์ดคุณ');
+    const { by } = this.favor;
+    need(this.take(id, card), 'คุณไม่มีการ์ดใบนี้');
+    this.hand(by).push(card);
+    this.favor = null;
+    this.emit('give', { by: id, to: by }, { [id]: { card }, [by]: { card } });
+    this.setPhase('play');
+  }
+
+  /** ออกจากเกมกลางคัน: การ์ดหายไป และเอาขันออก 1 ใบให้จำนวนยังพอดีคน */
+  forfeit(id) {
+    if (this.phase === 'over' || !this.alive.includes(id)) return;
+    this.emit('left', { by: id });
+    this.knockOut(id);
+    if (this.phase === 'over') return;
+
+    const held = ['splash', 'hide'].includes(this.phase) && this.turn !== id ? 1 : 0;
+    while (this.bathsInDeck() + held > this.alive.length - 1) {
+      this.deck.splice(this.deck.indexOf('bath'), 1);
+      this.deckRev++;
+    }
+    if (this.turn === id) {
+      this.pending = this.favor = this.splash = null;
+      this.startTurn(this.nextAlive(id));
+    } else if (this.favor?.target === id) {
+      this.favor = null;
+      this.setPhase('play');
+    }
+  }
+
+  // ---------- หมดเวลา ----------
+
+  /** เรียกเมื่อเวลาของช่วงนั้นหมด เกมจะเดินต่อเองเสมอ */
+  tick() {
+    const any = (list) => list[Math.floor(this.rand() * list.length)];
+    switch (this.phase) {
+      case 'pending':
+        return this.resolve();
+      case 'splash':
+        return this.settleSplash();
+      case 'play':
+        return this.draw(this.turn);
+      case 'favor':
+        return this.give(this.favor.target, any(this.hand(this.favor.target)));
+      case 'hide':
+        return this.hide(this.turn, Math.floor(this.rand() * (this.deck.length + 1)));
+    }
+  }
+
+  resolve() {
+    const p = this.pending;
+    this.pending = null;
+    this.setPhase('play');
+    if (p.nopes % 2 === 1) {
+      this.emit('cancelled', { by: p.by, kind: p.kind });
+      return;
+    }
+    switch (p.kind) {
+      case 'sleep':
+        this.emit('sleep', { by: p.by });
+        this.endTurn();
+        break;
+      case 'pass': {
+        const turns = this.passed ? this.turnsLeft + 2 : 2;
+        const to = this.nextAlive(p.by);
+        this.emit('pass', { by: p.by, to, turns });
+        this.startTurn(to, turns, true);
+        break;
+      }
+      case 'peek':
+        this.emit('peek', { by: p.by }, { [p.by]: { cards: this.deck.slice(0, 3) } });
+        break;
+      case 'scratch':
+        shuffle(this.deck, this.rand);
+        this.deckRev++;
+        this.emit('scratch', { by: p.by });
+        break;
+      case 'beg':
+        if (this.hand(p.target).length) {
+          this.favor = { by: p.by, target: p.target };
+          this.setPhase('favor');
+          this.emit('beg', { by: p.by, to: p.target });
+        } else this.emit('miss', { by: p.by, to: p.target });
+        break;
+      case 'pair': {
+        const hand = this.hand(p.target);
+        if (hand.length) {
+          const [card] = hand.splice(Math.floor(this.rand() * hand.length), 1);
+          this.hand(p.by).push(card);
+          this.emit('steal', { by: p.by, to: p.target }, { [p.by]: { card }, [p.target]: { card } });
+        } else this.emit('miss', { by: p.by, to: p.target });
+        break;
+      }
+      case 'triple':
+        if (this.take(p.target, p.want)) {
+          this.hand(p.by).push(p.want);
+          this.emit('steal', { by: p.by, to: p.target, card: p.want });
+        } else this.emit('miss', { by: p.by, to: p.target, card: p.want });
+        break;
+      case 'five':
+        this.discard.splice(this.discard.lastIndexOf(p.want), 1);
+        this.hand(p.by).push(p.want);
+        this.emit('pick', { by: p.by, card: p.want });
+        break;
+    }
+  }
+
+  settleSplash() {
+    const { by, saved } = this.splash;
+    this.splash = null;
+    if (saved) {
+      this.setPhase('hide');
+      return;
+    }
+    this.emit('out', { by });
+    this.knockOut(by);
+    if (this.phase !== 'over') this.startTurn(this.nextAlive(by));
+  }
+
+  knockOut(id) {
+    this.alive = this.alive.filter((p) => p !== id);
+    this.hands[id] = [];
+    this.out.push(id);
+    if (this.alive.length === 1) {
+      [this.winner] = this.alive;
+      this.pending = this.favor = this.splash = null;
+      this.setPhase('over');
+      this.emit('win', { by: this.winner });
+    }
+  }
+
+  endTurn() {
+    if (this.turnsLeft > 1) {
+      this.turnsLeft--;
+      this.setPhase('play');
+    } else {
+      this.startTurn(this.nextAlive(this.turn));
+    }
+  }
+
+  startTurn(id, turns = 1, passed = false) {
+    this.turn = id;
+    this.turnsLeft = turns;
+    this.passed = passed;
+    this.setPhase('play');
+  }
+
+  // ---------- มุมมองของผู้เล่นแต่ละคน ----------
+
+  /** ใครต้องตัดสินใจอยู่ตอนนี้ (null = ไม่ต้องรอใครคนเดียว) */
+  actor() {
+    if (this.phase === 'favor') return this.favor.target;
+    if (this.phase === 'play' || this.phase === 'hide') return this.turn;
+    return null;
+  }
+
+  /** เห็นเฉพาะไพ่ตัวเอง ไพ่คนอื่นและลำดับในกองจั่วไม่ถูกส่งออกไปเด็ดขาด */
+  view(id) {
+    return {
+      phase: this.phase,
+      stamp: this.stamp,
+      deckRev: this.deckRev,
+      turn: this.turn,
+      turnsLeft: this.turnsLeft,
+      players: this.order.map((p) => ({ id: p, alive: this.alive.includes(p), count: this.hand(p).length })),
+      hand: [...this.hand(id)].sort((a, b) => HAND_TYPES.indexOf(a) - HAND_TYPES.indexOf(b)),
+      deck: this.deck.length,
+      baths: this.bathsInDeck(), // ทุกคนนับเองได้อยู่แล้วจากจำนวนคนที่เหลือ
+      discard: [...this.discard],
+      pending: this.pending && { ...this.pending },
+      favor: this.favor && { ...this.favor },
+      splash: this.splash && { ...this.splash },
+      winner: this.winner,
+      out: [...this.out],
+    };
+  }
+}

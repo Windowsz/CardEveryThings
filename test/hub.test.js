@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, mock, test } from 'node:test';
+import { Hub, MemoryStore } from '../public/shared/hub.js';
+
+beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 }));
+afterEach(() => mock.timers.reset());
+
+const flush = async () => {
+  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+};
+async function pass(ms, stepMs = 250) {
+  for (let t = 0; t < ms; t += stepMs) {
+    mock.timers.tick(stepMs);
+    await flush();
+  }
+}
+
+function fail(err) {
+  throw err;
+}
+
+/** ผู้เล่นจำลอง เก็บทุกข้อความที่ได้รับ */
+class Client {
+  constructor(hub) {
+    this.hub = hub;
+    this.inbox = [];
+    this.conn = { send: (m) => this.receive(JSON.parse(JSON.stringify(m))), close: () => (this.closed = true) };
+  }
+  receive(m) {
+    this.inbox.push(m);
+    if (m.type === 'state') this.state = m;
+    if (m.type === 'joined') this.me = m;
+    if (m.type === 'error') this.error = m;
+  }
+  send(m) {
+    return this.hub.handle(this.conn, m);
+  }
+  act(m) {
+    return this.send({ type: 'act', stamp: this.state.game.stamp, ...m });
+  }
+  drop() {
+    return this.hub.leave(this.conn);
+  }
+}
+
+async function room(n, { hubs = 1 } = {}) {
+  const store = new MemoryStore();
+  const list = Array.from({ length: hubs }, () => new Hub(store, { onError: fail }));
+  const clients = [];
+  for (let i = 0; i < n; i++) {
+    const c = new Client(list[i % hubs]);
+    const hello = i ? { type: 'join', code: clients[0].me.code } : { type: 'create' };
+    await c.send({ ...hello, name: `คน${i}`, avatar: 0 });
+    clients.push(c);
+  }
+  await flush();
+  return { store, hubs: list, clients };
+}
+
+test('15 คนบน 3 เครื่อง เล่นจนจบเกม ทุกคนเห็นตรงกัน', async () => {
+  const { clients } = await room(15, { hubs: 3 });
+  assert.equal(clients[0].state.members.length, 15);
+  assert.equal(new Set(clients[0].state.members.map((m) => m.avatar)).size, 15);
+
+  const extra = new Client(clients[1].hub);
+  await extra.send({ type: 'join', code: clients[0].me.code, name: 'คนที่ 16' });
+  assert.match(extra.error.msg, /เต็ม/);
+
+  await clients[0].send({ type: 'start' });
+  for (let i = 0; i < 3000 && clients[0].state.game.phase !== 'over'; i++) {
+    // ทุกคนกดจั่วทันทีที่ถึงตา บางทีกดรัวสองครั้ง
+    await Promise.all(
+      clients.map(async (c) => {
+        const { game, you } = c.state;
+        if (game.phase === 'play' && game.turn === you) await Promise.all([c.act({ a: 'draw' }), c.act({ a: 'draw' })]);
+      }),
+    );
+    await pass(1000);
+  }
+  const strip = ({ game }) => ({ ...game, hand: null });
+  for (const c of clients) assert.deepEqual(strip(c.state), strip(clients[0].state));
+  assert.equal(clients[0].state.game.phase, 'over');
+  assert.equal(clients[0].state.game.out.length, 14);
+  // ทุกเครื่องปลุกเกมพร้อมกัน แต่ละเหตุการณ์ต้องเกิดครั้งเดียว
+  const outs = clients[2].inbox.flatMap((m) => m.events ?? []).filter((e) => e.t === 'out');
+  assert.equal(outs.length, 14);
+  assert.equal(new Set(outs.map((e) => e.by)).size, 14);
+});
+
+test('ไพ่และ token ของคนอื่นไม่ถูกส่งออกไป', async () => {
+  const { clients } = await room(3);
+  await clients[0].send({ type: 'start' });
+  const text = JSON.stringify(clients[1].inbox.filter((m) => m.type === 'state'));
+  assert.ok(!text.includes(clients[0].me.token));
+  assert.ok(!text.includes('"hands"'));
+  assert.ok(!text.includes('"only"'));
+});
+
+test('เน็ตหลุดแล้วกลับเข้าที่เดิมได้ แม้ไปอยู่คนละเครื่อง', async () => {
+  const { clients, hubs } = await room(3, { hubs: 2 });
+  await clients[0].send({ type: 'start' });
+  await flush();
+  const { hand } = clients[1].state.game;
+  await clients[1].drop();
+  await flush();
+  assert.equal(clients[0].state.members[1].online, false);
+
+  const back = new Client(hubs[0]);
+  await back.send({ type: 'join', code: clients[0].me.code, token: clients[1].me.token, resume: true });
+  assert.equal(back.me.id, clients[1].me.id);
+  assert.deepEqual(back.state.game.hand, hand);
+  assert.equal(clients[0].state.members.length, 3);
+});
+
+test('สลับสายก่อนโดน Vercel ตัด: สายใหม่เข้าแทนโดยไม่มีจังหวะหลุด', async () => {
+  const { clients, hubs } = await room(2, { hubs: 2 });
+  await clients[0].send({ type: 'start' });
+  clients[0].inbox.length = 0;
+  const next = new Client(hubs[0]);
+  await next.send({ type: 'join', code: clients[0].me.code, token: clients[1].me.token, resume: true });
+  await flush();
+  assert.equal(clients[1].inbox.at(-1).type, 'replaced');
+  await clients[1].drop();
+  await flush();
+  const seen = clients[0].inbox.filter((m) => m.type === 'state').map((m) => m.members[1].online);
+  assert.ok(seen.every(Boolean));
+});
+
+test('แท็บใหม่ในเครื่องเดิมได้เป็นผู้เล่นคนใหม่ ไม่เตะแท็บเก่า', async () => {
+  const { clients, hubs } = await room(2);
+  const tab = new Client(hubs[0]);
+  await tab.send({ type: 'join', code: clients[0].me.code, token: clients[1].me.token, name: 'คน1' });
+  assert.notEqual(tab.me.id, clients[1].me.id);
+  assert.equal(tab.state.members[2].name, 'คน1 2');
+});
+
+test('ทุกคนหลุด = เกมหยุดรอ กลับมาแล้วเล่นต่อได้', async () => {
+  const { clients, hubs, store } = await room(2);
+  await clients[0].send({ type: 'start' });
+  await pass(5000);
+  for (const c of clients) await c.drop();
+  const before = JSON.parse(await store.load(clients[0].me.code)).game;
+  await pass(600_000, 5000);
+  assert.deepEqual(JSON.parse(await store.load(clients[0].me.code)).game, before);
+
+  const back = new Client(hubs[0]);
+  await back.send({ type: 'join', code: clients[0].me.code, token: clients[0].me.token });
+  assert.equal(back.me.id, clients[0].me.id);
+  assert.equal(back.state.left, back.state.total);
+  await pass(60_000);
+  assert.notDeepEqual(back.state.game.stamp, before.stamp);
+});
+
+test('เครื่องดับกะทันหัน คนที่หายไปจะขึ้นว่าหลุดเอง และหัวห้องย้ายให้', async () => {
+  const { clients, hubs } = await room(3, { hubs: 2 });
+  for (const live of hubs[0].live.values()) hubs[0].close(live); // เครื่องแรกตายโดยไม่ได้ลา
+  await pass(240_000, 5000);
+  const { state } = clients[1];
+  assert.equal(state.host, clients[1].me.id);
+  assert.deepEqual(state.members.map((m) => m.online), [false, true, false]);
+});
+
+test('เฉพาะหัวห้องเริ่มเกม เตะ และเพิ่มบอทได้', async () => {
+  const { clients } = await room(2);
+  for (const type of ['start', 'bot', 'kick', 'settings']) {
+    clients[1].error = null;
+    await clients[1].send({ type, id: clients[0].me.id });
+    assert.match(clients[1].error.msg, /หัวห้อง/);
+  }
+  await clients[0].send({ type: 'kick', id: clients[1].me.id });
+  assert.equal(clients[1].inbox.at(-1).type, 'bye');
+  assert.equal(clients[0].state.members.length, 1);
+  await clients[0].send({ type: 'leave' });
+  assert.equal(clients[0].hub.live.size, 0);
+});
+
+test('บอท 14 ตัวเล่นเองจนจบ และคนที่ไม่กดอะไรเลยก็ไม่ทำให้เกมค้าง', async () => {
+  const { clients } = await room(1);
+  const [me] = clients;
+  for (let i = 0; i < 14; i++) await me.send({ type: 'bot' });
+  await me.send({ type: 'settings', length: 'quick', turnSecs: 15 });
+  await me.send({ type: 'start' });
+  assert.equal(me.state.game.players.length, 15);
+  for (let i = 0; i < 2000 && me.state.game.phase !== 'over'; i++) await pass(1000);
+  assert.equal(me.state.game.phase, 'over');
+  const kinds = new Set(me.inbox.flatMap((m) => m.events ?? []).map((e) => e.t));
+  for (const t of ['play', 'nope', 'bath', 'draw']) assert.ok(kinds.has(t), t);
+  assert.equal(me.state.members.reduce((n, m) => n + m.wins, 0), 1);
+  await me.send({ type: 'start' });
+  assert.equal(me.state.game.phase, 'play');
+});
+
+test('ข้อความเพี้ยนไม่ทำให้ระบบล้ม', async () => {
+  const { clients } = await room(2);
+  await clients[0].send({ type: 'start' });
+  const turn = clients.find((c) => c.state.game.turn === c.me.id);
+  const junk = [
+    { type: 'act' }, { type: 'act', a: 'play', card: '__proto__' }, { a: 'x' },
+    { type: 'act', a: 'play', card: 'beg', target: 'constructor' }, { type: 'emote', e: 99 },
+    { type: 'act', a: 'hide', pos: -1 }, { type: 'act', a: 'play', set: 'abcde', want: 1 },
+    { type: 'act', a: 'play', card: 'siam', n: 99 }, { type: 'act', a: 'give', card: null },
+  ];
+  for (const m of junk) await turn.send({ stamp: turn.state.game.stamp, ...m });
+  assert.equal(turn.state.game.phase, 'play');
+  const lost = new Client(turn.hub);
+  await lost.send({ type: 'join', code: '../../x', name: 'a' });
+  assert.equal(lost.error.code, 'no-room');
+  await lost.send({ type: 'join', code: '00000', name: 'a' });
+  assert.equal(lost.error.code, 'no-room');
+});

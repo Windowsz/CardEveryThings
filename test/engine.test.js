@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Game, RuleError } from '../public/shared/engine.js';
+import { seeded } from './helpers/seeded.js';
+
+const ids = (n) => Array.from({ length: n }, (_, i) => `p${i}`);
+
+/** เกม 3 คน a -> b -> c โดยกำหนดไพ่เอง */
+function table(hands, deck) {
+  const g = new Game(['a', 'b', 'c'], { rand: seeded(1) });
+  Object.assign(g, { order: ['a', 'b', 'c'], turn: 'a', hands, deck, events: [] });
+  return g;
+}
+const count = (list, x) => list.filter((c) => c === x).length;
+
+test('แจกไพ่ครบทุกขนาดโต๊ะ 2-15 คน', () => {
+  for (let n = 2; n <= 15; n++) {
+    for (const length of ['quick', 'normal']) {
+      const g = new Game(ids(n), { length, rand: seeded(n) });
+      for (const id of ids(n)) {
+        assert.equal(g.hand(id).length, 8);
+        assert.ok(g.hand(id).includes('escape'));
+        assert.ok(!g.hand(id).includes('bath'));
+      }
+      assert.equal(count(g.deck, 'bath'), n - 1);
+      assert.ok(g.deck.length > n, `กองจั่วต้องพอสำหรับ ${n} คน`);
+    }
+  }
+  assert.throws(() => new Game(ids(1)), RuleError);
+  assert.throws(() => new Game(ids(16)), RuleError);
+});
+
+test('จั่วใบปลอดภัยแล้วเปลี่ยนตา และคนอื่นไม่เห็นว่าได้อะไร', () => {
+  const g = table({ a: [], b: [], c: [] }, ['siam', 'bath', 'bath']);
+  assert.throws(() => g.draw('b'), RuleError);
+  g.draw('a');
+  assert.deepEqual(g.hand('a'), ['siam']);
+  assert.equal(g.turn, 'b');
+  const [ev] = g.drainEvents();
+  assert.equal(ev.card, undefined);
+  assert.deepEqual(ev.only, { a: { card: 'siam' } });
+});
+
+test('จั่วเจอขัน: มีหนีทันก็รอดและซ่อนขันได้ ไม่มีก็ตกรอบ', () => {
+  const g = table({ a: ['escape'], b: ['korat'], c: [] }, ['bath', 'siam', 'bath']);
+  g.draw('a');
+  assert.equal(g.phase, 'splash');
+  g.tick();
+  assert.equal(g.phase, 'hide');
+  g.hide('a', 0);
+  assert.equal(g.turn, 'b');
+  assert.equal(g.deck[0], 'bath');
+  g.draw('b');
+  g.tick();
+  assert.ok(!g.alive.includes('b'));
+  assert.equal(g.turn, 'c');
+  g.draw('c'); // siam
+  g.draw('a'); // bath ไม่มีหนีทันแล้ว
+  g.tick();
+  assert.equal(g.phase, 'over');
+  assert.equal(g.winner, 'c');
+  assert.deepEqual(g.out, ['b', 'a']);
+});
+
+test('โบ้ยทำให้คนถัดไปเล่น 2 เทิร์น และโบ้ยต่อทบเพิ่ม', () => {
+  const g = table({ a: ['pass'], b: ['pass'], c: [] }, Array(9).fill('siam'));
+  g.play('a', { card: 'pass' });
+  g.tick();
+  assert.deepEqual([g.turn, g.turnsLeft], ['b', 2]);
+  g.play('b', { card: 'pass' });
+  g.tick();
+  assert.deepEqual([g.turn, g.turnsLeft], ['c', 4]);
+  for (let i = 0; i < 4; i++) g.draw('c');
+  assert.deepEqual([g.turn, g.turnsLeft], ['a', 1]);
+});
+
+test('แกล้งหลับลดแค่ 1 เทิร์นจากที่โดนโบ้ยมา', () => {
+  const g = table({ a: ['pass'], b: ['sleep'], c: [] }, Array(9).fill('siam'));
+  g.play('a', { card: 'pass' });
+  g.tick();
+  g.play('b', { card: 'sleep' });
+  g.tick();
+  assert.deepEqual([g.turn, g.turnsLeft], ['b', 1]);
+});
+
+test('เมินยกเลิกการ์ด และเมินซ้อนเมินทำให้การ์ดกลับมามีผล', () => {
+  const g = table({ a: ['sleep', 'sleep', 'ignore'], b: ['ignore', 'ignore'], c: [] }, Array(9).fill('siam'));
+  g.play('a', { card: 'sleep' });
+  assert.throws(() => g.nope('a'), RuleError); // เมินการ์ดตัวเองไม่ได้
+  assert.throws(() => g.nope('c'), RuleError); // ไม่มีการ์ด
+  g.nope('b');
+  g.tick();
+  assert.equal(g.turn, 'a');
+  assert.equal(g.phase, 'play');
+  g.play('a', { card: 'sleep' });
+  g.nope('b');
+  g.nope('a');
+  g.tick();
+  assert.equal(g.turn, 'b');
+});
+
+test('อ้อน: คนโดนขอเลือกการ์ดให้เอง', () => {
+  const g = table({ a: ['beg'], b: ['escape', 'siam'], c: [] }, Array(9).fill('siam'));
+  assert.throws(() => g.play('a', { card: 'beg', target: 'c' }), RuleError); // มือเปล่า
+  assert.throws(() => g.play('a', { card: 'beg', target: 'a' }), RuleError);
+  g.play('a', { card: 'beg', target: 'b' });
+  g.tick();
+  assert.equal(g.actor(), 'b');
+  assert.throws(() => g.give('b', 'peek'), RuleError);
+  g.give('b', 'siam');
+  assert.deepEqual(g.hand('a'), ['siam']);
+  assert.deepEqual([g.turn, g.phase], ['a', 'play']);
+});
+
+test('คู่ ตอง และชุด 5 แบบ', () => {
+  const g = table(
+    { a: ['siam', 'siam', 'korat', 'korat', 'korat', 'manee', 'copper', 'konja', 'peek', 'beg'], b: ['escape'], c: ['sleep'] },
+    Array(9).fill('siam'),
+  );
+  assert.throws(() => g.play('a', { card: 'siam', n: 1 }), RuleError);
+  assert.throws(() => g.play('a', { card: 'siam', n: 3, target: 'b', want: 'escape' }), RuleError);
+  g.play('a', { card: 'siam', n: 2, target: 'c' });
+  g.tick();
+  assert.ok(g.hand('a').includes('sleep'));
+  g.play('a', { card: 'korat', n: 3, target: 'b', want: 'escape' });
+  g.tick();
+  assert.ok(g.hand('a').includes('escape'));
+  assert.deepEqual(g.hand('b'), []);
+  g.play('a', { set: ['manee', 'copper', 'konja', 'peek', 'beg'], want: 'korat' });
+  g.tick();
+  assert.deepEqual(g.hand('a').sort(), ['escape', 'korat', 'sleep']);
+});
+
+test('ตาแมวเห็นคนเดียว และ view ไม่เผยไพ่คนอื่นหรือกองจั่ว', () => {
+  const g = table({ a: ['peek'], b: ['copper'], c: ['konja'] }, ['siam', 'bath', 'korat', 'bath']);
+  g.play('a', { card: 'peek' });
+  g.tick();
+  const ev = g.drainEvents().find((e) => e.t === 'peek');
+  assert.deepEqual(ev.only, { a: { cards: ['siam', 'bath', 'korat'] } });
+  const seen = JSON.stringify(g.view('a'));
+  for (const secret of ['copper', 'konja', 'korat', 'siam']) assert.ok(!seen.includes(secret), secret);
+});
+
+test('คนออกกลางเกมทุกจังหวะ จำนวนขันยังพอดีเสมอ', () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    const rand = seeded(seed);
+    const g = new Game(ids(6), { rand });
+    for (let i = 0; i < 400 && g.phase !== 'over'; i++) {
+      if (rand() < 0.05) g.forfeit(g.alive[Math.floor(rand() * g.alive.length)]);
+      else g.tick();
+      if (g.phase === 'over') break;
+      const held = ['splash', 'hide'].includes(g.phase) ? 1 : 0;
+      assert.equal(g.bathsInDeck() + held, g.alive.length - 1, `seed ${seed} phase ${g.phase}`);
+      assert.ok(g.alive.includes(g.turn));
+    }
+    assert.equal(g.phase, 'over');
+    assert.equal(g.out.length, 5);
+  }
+});
+
+test('แปลงเป็น JSON แล้วเล่นต่อได้เหมือนเดิม', () => {
+  const a = new Game(ids(4), { rand: seeded(9) });
+  a.tick();
+  const b = Game.from(JSON.parse(JSON.stringify(a)), seeded(5));
+  assert.deepEqual(b.view('p1'), a.view('p1'));
+  b.tick();
+});
