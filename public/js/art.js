@@ -176,14 +176,17 @@ const KONJA = { ...BLACK, fur: '#2c2c3b' };
 
 // พื้นการ์ดแต่ละแบบ สีเดียวเต็มใบ จำได้จากหางตา
 export const CARD_COLOR = {
-  bath: '#d9202b', escape: '#48b87c', ignore: '#e3202c', pass: '#ff8f3a', sleep: '#7c6bd6', peek: '#1fb3b0', bottom: '#b5d93a',
+  bath: '#15151f', escape: '#48b87c', ignore: '#e3202c', pass: '#ff8f3a', sleep: '#7c6bd6', peek: '#1fb3b0', bottom: '#b5d93a',
   point: '#8fd3f4', arrange: '#d65fae', sneak: '#5a63ad', reverse: '#f3eddc', trade: '#a8ecd0',
   scratch: '#c58a4a', beg: '#ff7fa3', siam: '#f1d3a4', korat: '#b9c9da', manee: '#ffd94d', copper: '#eec3a0', konja: '#a9a4c9',
 };
 
 const ART = {
-  // หน้าตาเดียวกับกองจั่ว: แดงทั้งใบ ขันอยู่กลางวงขาว ส่องแล้วเห็นอันตรายทันที
-  bath: `<circle cx="100" cy="106" r="82" fill="#fff"/>${dipper('translate(29 71) scale(.72)')}`,
+  bath: `<path d="M92 66C98 90 80 108 84 134H148C152 108 134 92 142 62Z" fill="#aee3fb" ${line}/>
+    ${small('bath', ORANGE, 'mad', 28, 76, 0.72)}
+    <path d="M44 116C56 92 84 90 100 98C120 88 146 92 156 116C146 108 134 114 128 124C120 112 108 116 100 126C92 114 78 114 72 124C66 114 54 110 44 116Z" fill="#aee3fb" ${line}/>
+    ${dipper('translate(196 16) rotate(28) scale(-.86 .86)')}
+    ${drop(24, 122)}${drop(176, 142, 0.9)}${drop(30, 172, 0.7)}`,
   escape: `<rect x="26" y="104" width="148" height="110" rx="6" fill="#d9935a" ${line}/><path d="M100 110V200" ${line}/><circle cx="88" cy="152" r="5" fill="${INK}"/><circle cx="112" cy="152" r="5" fill="${INK}"/>
     <path d="M164 60C196 50 190 14 172 22" stroke="${INK}" stroke-width="22" fill="none" stroke-linecap="round"/><path d="M164 60C196 50 190 14 172 22" stroke="#f59a3c" stroke-width="12" fill="none" stroke-linecap="round"/>
     ${small('escape', ORANGE, 'smug', 32, -14, 0.68)}
