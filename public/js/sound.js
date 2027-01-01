@@ -40,7 +40,7 @@ function load() {
   if (loading) return;
   loading = true;
   for (const file of FILES) {
-    fetch(`sounds/${file}.mp3`)
+    fetch(`/sounds/${file}.mp3`)
       .then((res) => res.arrayBuffer())
       .then((data) => ctx.decodeAudioData(data))
       .then((clip) => { clips[file] = clip; })

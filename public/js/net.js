@@ -156,8 +156,8 @@ export class LocalNet {
     };
   }
 
-  async open({ name, avatar, bots }) {
-    await this.hub.handle(this.conn, { type: 'create', name, avatar });
+  async open({ game, name, avatar, bots }) {
+    await this.hub.handle(this.conn, { type: 'create', game, name, avatar });
     for (let i = 0; i < bots; i++) await this.hub.handle(this.conn, { type: 'bot' });
   }
 

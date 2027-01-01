@@ -9,9 +9,11 @@ import { buildId } from '../lib/build.js';
 import { attachRealtime } from '../lib/realtime.js';
 import { findRedisUrl, RedisStore } from '../lib/redis-store.js';
 import { Hub, MemoryStore } from '../public/shared/hub.js';
+import { GAMES } from '../public/shared/games.js';
 import { REST_MS } from '../public/shared/room.js';
 
 const ROOT = fileURLToPath(new URL('../public', import.meta.url));
+const HOMES = ['/', ...Object.keys(GAMES).map((k) => `/${k}`)]; // เหมือน rewrites ใน vercel.json
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -30,7 +32,7 @@ export function startDev({ port = 3000, store, restMs = REST_MS } = {}) {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       return res.end(JSON.stringify({ ok: true, build: buildId() }));
     }
-    const file = path.join(ROOT, decodeURIComponent(pathname === '/' ? '/index.html' : pathname));
+    const file = path.join(ROOT, decodeURIComponent(HOMES.includes(pathname) ? '/index.html' : pathname));
     try {
       if (!file.startsWith(ROOT + path.sep)) throw new Error('outside');
       const body = await readFile(file);

@@ -7,6 +7,7 @@
   "functions": {
     "api/ws.js": { "maxDuration": 300, "includeFiles": "public/**" }
   },
+  "rewrites": [{ "source": "/(maew|dog)", "destination": "/index.html" }],
   "headers": [
     {
       "source": "/fonts/(.*)",
