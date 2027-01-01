@@ -215,6 +215,8 @@ input::placeholder { color: #767a8c; }
 @keyframes shrink { from { transform: scaleX(var(--from)); } to { transform: scaleX(0); } }
 .hide { display: grid; gap: 0; max-width: 420px; width: 100%; margin: auto; font-weight: 600; }
 .hide input { width: 100%; height: 34px; accent-color: var(--red); }
+.hide + .row { gap: 8px; }
+.hide + .row .btn { padding-inline: 11px; }
 
 .hand { min-height: calc(146px + var(--safe-b)); }
 .cards { display: flex; justify-content: safe center; gap: 7px; overflow-x: auto; padding: 18px 12px calc(10px + var(--safe-b)); scrollbar-width: none; scroll-snap-type: x proximity; }
@@ -242,8 +244,11 @@ input::placeholder { color: #767a8c; }
   .cards .card { --w: 72px; }
   .hand { min-height: 122px; }
   .panel .btn { min-height: 42px; padding-inline: 12px; }
-  .hide input { height: 26px; }
+  .hide input { height: 22px; }
+  .hide output, .panel .tally { line-height: 1.2; }
 }
+
+@media (max-width: 350px) { .hide + .row { gap: 5px; } .hide + .row .btn { padding-inline: 6px; } }
 
 /* มือถือแนวนอน: โต๊ะอยู่ซ้าย การ์ดกับปุ่มอยู่ขวา */
 @media (max-height: 480px) and (orientation: landscape) {
@@ -251,6 +256,8 @@ input::placeholder { color: #767a8c; }
   .bar { grid-column: 1 / -1; padding-block: 0; }
   .spot { padding-top: 3px; }
   .table { grid-row: 2 / 4; }
+  .hide + .row { gap: 5px; }
+  .hide + .row .btn { padding-inline: 6px; }
 }
 
 /* ---------- หน้าต่างซ้อน ---------- */
@@ -376,6 +383,8 @@ input::placeholder { color: #767a8c; }
 .splash .first { animation: jolt .4s 2, gone .01s 1.2s forwards; }
 .splash .then { opacity: 0; animation: slam .3s 1.25s forwards; }
 .wet .then { color: #fff; }
+.splash p { position: relative; padding: 3px 16px; border: 2.5px solid var(--ink); border-radius: 14px; background: #fff; font-size: 18px; font-weight: 600; }
+@media (max-height: 480px) { .splash.other { gap: 6px; } .other .victim { --w: 25dvh; } .splash.other h2 { font-size: clamp(28px, 11dvh, 50px); } .splash.other p { font-size: 16px; } }
 /* เว้นบนให้หมวก เว้นล่างให้ของที่คอ ชิ้นใหญ่สุดยื่นเลยหน้าแมวข้างละราว 1 ใน 4 */
 .victim { --w: min(52vw, 34dvh); position: relative; width: var(--w); margin: calc(var(--w) * .35) 0 calc(var(--w) * .22); }
 .victim .after { position: absolute; inset: 0; opacity: 0; animation: slam .01s 1.25s forwards; }

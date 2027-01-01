@@ -392,8 +392,10 @@ function planBots(room, now) {
  * ข้อความสถานะทั้งหมดที่ส่งให้ผู้เล่นคนหนึ่ง ไม่มี token หรือไพ่คนอื่นหลุดไป
  * heard = เลขข้อความแชทล่าสุดที่สายนี้ได้ไปแล้ว จะได้ไม่ต้องส่งประวัติซ้ำทุกครั้ง
  */
-export function viewFor(room, id, now, heard = 0) {
+export function viewFor(room, id, now, heard = 0, seen = null) {
   const { game } = room;
+  // seen = เวอร์ชันล่าสุดที่คนนี้เห็น ถ้าข้ามมาหลายเวอร์ชัน ส่งเหตุการณ์ที่พลาดไปด้วย
+  const missed = seen === null ? [] : (room.past ?? []).filter((e) => e.v > seen).flatMap((e) => e.events);
   return {
     type: 'state',
     you: id,
@@ -408,6 +410,6 @@ export function viewFor(room, id, now, heard = 0) {
     left: game ? Math.max(0, room.clock.deadline - now) : 0,
     total: room.clock.total,
     chat: (room.chat ?? []).filter((c) => c.n > heard),
-    events: room.events.map(({ only, ...ev }) => ({ ...ev, ...only?.[id] })),
+    events: [...missed, ...room.events].map(({ only, ...ev }) => ({ ...ev, ...only?.[id] })),
   };
 }

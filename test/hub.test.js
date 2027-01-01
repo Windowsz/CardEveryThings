@@ -439,3 +439,24 @@ test('ห้องพักเอง: ต่อสายใหม่เองไ
   await pass(REST_MS * 3, 5000);
   assert.ok(!practice.clients.some(resting));
 });
+
+test('กดชนกันคนละเครื่องตอนข่าวมาช้า ทุกคนยังเห็นทุกเหตุการณ์ครบ ครั้งเดียว และเรียงถูก', async () => {
+  const store = new MemoryStore();
+  const late = {
+    load: (c) => store.load(c),
+    save: (...a) => store.save(...a),
+    watch: (c, fn) => store.watch(c, (json) => setTimeout(() => fn(json), 30)), // คำตอบตอนบันทึกมาถึงก่อนข่าวเสมอ
+  };
+  const list = Array.from({ length: 3 }, () => new Client(new Hub(late, { onError: fail })));
+  await list[0].send({ type: 'create', name: 'ก' });
+  const { code } = list[0].me;
+  for (const c of list.slice(1)) await c.send({ type: 'join', code, name: 'ข' });
+  await pass(100, 10);
+  await Promise.all(Array.from({ length: 12 }, (_, i) => list[i % 3].send({ type: 'emote', e: i % 5 })));
+  await pass(200, 10);
+  const seen = (c) => c.inbox.flatMap((m) => m.events ?? []).filter((e) => e.t === 'emote').map((e) => `${e.by}:${e.e}`);
+  assert.equal(seen(list[0]).length, 12);
+  assert.deepEqual(seen(list[1]), seen(list[0]));
+  assert.deepEqual(seen(list[2]), seen(list[0]));
+  assert.ok(JSON.parse(await store.load(code)).past.length <= 16);
+});

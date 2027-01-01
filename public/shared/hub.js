@@ -6,6 +6,7 @@ import { command, createRoom, disconnect, hydrate, idleFor, join, step, touch, v
 
 const HEARTBEAT = 30_000;
 const MAX_TRIES = 12;
+const PAST_KEEP = 16; // เก็บเหตุการณ์ย้อนหลังไว้กี่เวอร์ชัน เผื่อเครื่องที่ตามข่าวไม่ทัน
 export const ROOM_TTL_MS = 3 * 60 * 60 * 1000; // ห้องที่ไม่มีคนอยู่เกินนี้จะถูกลบ
 
 /** เก็บห้องไว้ในหน่วยความจำ ใช้ตอนเล่นกับบอทในเบราว์เซอร์ และตอนรันบนเครื่องตัวเอง */
@@ -73,6 +74,7 @@ export class Hub {
     if (conn.id) return;
     conn.sid = globalThis.crypto.randomUUID();
     conn.heard = 0;
+    conn.seen = null;
     const code = msg.type === 'create' ? await this.create() : String(msg.code ?? '');
     let live;
     do live = await this.open(code);
@@ -192,6 +194,8 @@ export class Hub {
         const prev = live.json;
         const room = hydrate(JSON.parse(prev));
         const { v } = room;
+        if (room.events.length) room.past = [...(room.past ?? []), { v, events: room.events }];
+        room.past = (room.past ?? []).filter((e) => e.v > v - PAST_KEEP);
         room.events = [];
         room.quiet = false;
         if (fn(room) === false) return;
@@ -217,9 +221,11 @@ export class Hub {
   apply(live, json) {
     const room = hydrate(JSON.parse(json));
     if (live.closed || (live.room && room.v <= live.room.v)) return;
+    // กดชนกับเครื่องอื่นแล้วได้เวอร์ชันล่าสุดมาเลย ตรงกลางที่ข้ามไปอาจมีเรื่องที่ผู้เล่นยังไม่เห็น
+    const skipped = live.room && room.v > live.room.v + 1;
     live.room = room;
     live.json = json;
-    if (!room.quiet) this.broadcast(live);
+    if (!room.quiet || skipped) this.broadcast(live);
     this.arm(live);
   }
 
@@ -230,7 +236,8 @@ export class Hub {
       if (!conn.id) continue;
       const me = room.members.find((m) => m.id === conn.id);
       if (me?.sid === conn.sid) {
-        conn.send(viewFor(room, conn.id, now, conn.heard));
+        conn.send(viewFor(room, conn.id, now, conn.heard, conn.seen));
+        conn.seen = room.v;
         conn.heard = room.chat?.at(-1)?.n ?? 0;
         continue;
       }

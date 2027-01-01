@@ -94,6 +94,7 @@ export class Game {
     this.spun = false; // แมวส้มทำให้ต้องจั่วเพิ่มในเทิร์นนี้
     this.sub = null; // เจ้าของเทิร์นเพิ่งโดนเป่าขน กำลังเล่นแทนตาของใคร
     this.spied = {}; // สิ่งที่แต่ละคนส่องไว้ {id: {at, cards, gone, why}} ดู view()
+    this.hid = null; // ขันใบล่าสุดที่เพิ่งซ่อน {by, pos} ตราบใดที่ยังรู้แน่ว่าอยู่ตรงไหน
     this.dir = 1; // ทิศที่วงเล่น 1 = ตามลำดับ, -1 = ย้อนทาง
     this.pranks = []; // แมวเปียกที่รอสะบัดน้ำตอนเปลี่ยนตา [{by, target}]
     this.pranked = []; // แมวเปียกที่ใช้สิทธิ์แกล้งไปแล้ว
@@ -110,7 +111,7 @@ export class Game {
   static from(data, rand = secureRandom) {
     // ค่าตั้งต้นเผื่อเกมที่เริ่มไว้ก่อนมีการ์ดชุดนี้
     const fresh = {
-      dir: 1, pranks: [], pranked: [], spied: {}, extras: [], gone: [], sub: null,
+      dir: 1, pranks: [], pranked: [], spied: {}, hid: null, extras: [], gone: [], sub: null,
       show: null, caught: [], stay: false, spun: false, hider: data.phase === 'hide' ? data.turn : null,
     };
     return Object.assign(Object.create(Game.prototype), fresh, data, { rand, events: [] });
@@ -168,6 +169,7 @@ export class Game {
 
   /** กองจั่วเปลี่ยนแล้ว สิ่งที่เคยส่องไว้ใช้ไม่ได้ จำเหตุผลไว้บอก (except = คนที่รู้อยู่แล้วว่าเปลี่ยนเป็นอะไร) */
   spoil(why, by, except = null) {
+    this.hid = null;
     for (const [id, spy] of Object.entries(this.spied)) if (id !== except) spy.why ??= { t: why, by };
   }
 
@@ -274,6 +276,11 @@ export class Game {
       if (!bottom) spy.gone++;
       else if (spy.cards.length - spy.gone > this.deck.length) spy.cards.pop(); // กองเหลือน้อยจนใบล่างสุดคือใบที่เห็น
     }
+    if (this.hid) {
+      const own = this.hid.pos === (bottom ? this.deck.length : 0);
+      if (own) this.hid = null;
+      else if (!bottom) this.hid.pos--;
+    }
     if (card !== 'bath') {
       this.hand(id).push(card);
       this.emit('draw', { by: id, bottom }, { [id]: { card } });
@@ -290,7 +297,9 @@ export class Game {
     if (saved) this.discard.push(kept ? 'stash' : 'escape');
     this.splash = { by: id, saved, kept, from };
     this.setPhase('splash');
-    this.emit('bath', { by: id, saved, kept, bottom, from });
+    // คนที่เพิ่งซ่อนขันไปแล้วเจออีก จะได้รู้ว่าเป็นคนละใบ
+    const other = !from && this.hid?.by === id;
+    this.emit('bath', { by: id, saved, kept, bottom, from }, other ? { [id]: { other } } : null);
   }
 
   /** pos 0 = บนสุด, deck.length = ล่างสุด */
@@ -303,7 +312,8 @@ export class Game {
     this.spoil('hidden', id, id);
     const spy = this.spied[id];
     if (spy && pos <= spy.cards.length - spy.gone) spy.cards.splice(spy.gone + pos, 0, 'bath');
-    this.emit('hidden', { by: id });
+    this.hid = { by: id, pos };
+    this.emit('hidden', { by: id }, { [id]: { pos } });
     this.carryOn();
   }
 

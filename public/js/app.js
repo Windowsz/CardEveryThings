@@ -52,7 +52,7 @@ let talk = []; // แชททั้งหมดที่เครื่อง�
 let unread = 0;
 let draft = '';
 let said = 0;
-const ui = { sel: null, aim: null, hidePos: 0, five: null, order: [], part: 'fur', shout: false, asked: [] };
+const ui = { sel: null, aim: null, hidePos: 0, hideSet: false, five: null, order: [], part: 'fur', shout: false, asked: [] };
 
 const me = () => S.game?.players.find((p) => p.id === S.you);
 const who = (id) => S.roster[id] ?? S.members.find((m) => m.id === id) ?? { name: 'แมวลึกลับ', avatar: 0 };
@@ -302,12 +302,16 @@ function update(next) {
   if (g && (!prev?.game || prev.game.stamp !== g.stamp)) {
     if (!ui.aim?.prank && (g.phase !== 'play' || g.turn !== S.you)) ui.aim = null;
     if (ui.sel && !g.hand.includes(ui.sel)) ui.sel = null;
-    if (g.phase === 'hide' && prev?.game?.phase !== 'hide') ui.hidePos = Math.floor(g.deck / 2);
+    if (g.phase === 'hide' && prev?.game?.phase !== 'hide') {
+      ui.hidePos = Math.floor(g.deck / 2);
+      ui.hideSet = false;
+    }
     if (sheet?.phase && (g.phase !== sheet.phase || g.turn !== S.you)) closeSheet(true);
     if (g.top) ui.order = g.top.map((_, i) => i);
     clearTimeout(arranging);
     // ใกล้หมดเวลาแล้วยังไม่กดวาง: ส่งลำดับที่เห็นบนจอไปให้ ไม่ใช่ลำดับเดิม
     if (g.top) arranging = setTimeout(() => DO.arrange(), Math.max(0, S.left - 1200));
+    else if (g.phase === 'hide' && hiderOf(g) === S.you) arranging = setTimeout(() => ui.hideSet && DO.hide(), Math.max(0, S.left - 1200));
   }
   if (ui.aim?.prank && g?.prank !== 'ready') ui.aim = null;
   const spy = g?.spy;
@@ -481,7 +485,7 @@ function react(ev) {
       say(`${by}เก็บ${cardName(ev.card)}จากกองทิ้ง`);
       break;
     case 'bath':
-      say(`${by}${ev.from ? `ได้ขันที่${sp(ev.from)}ซุกไว้` : `${ev.bottom ? 'ล้วงใต้กอง' : 'จั่ว'}เจอขัน`}${ev.kept ? ' แต่ซุกไว้ทัน!' : ev.saved ? ' แต่หนีทัน!' : '!'}`);
+      say(`${by}${ev.from ? `ได้ขันที่${sp(ev.from)}ซุกไว้` : `${ev.bottom ? 'ล้วงใต้กอง' : 'จั่ว'}เจอขัน${ev.other ? 'อีกใบ' : ''}`}${ev.kept ? ' แต่ซุกไว้ทัน!' : ev.saved ? ' แต่หนีทัน!' : '!'}`);
       splash(ev);
       break;
     case 'stashed':
@@ -518,7 +522,7 @@ function react(ev) {
       say(ev.card ? `คุณใส่${cardName(ev.gave)}ลงกล่อง ได้${cardName(ev.card)}` : ev.n ? 'กล่องพัสดุแจกการ์ดคืนครบแล้ว' : 'กล่องพัสดุว่างเปล่า');
       break;
     case 'hidden':
-      say(`${by}แอบซ่อนขันไว้ในกองแล้ว`);
+      say(mine && ev.pos !== undefined ? `คุณซ่อนขันไว้${ev.pos ? (ev.pos >= S.game.deck - 1 ? 'ล่างสุด' : `ใบที่ ${ev.pos + 1} จากบน`) : 'บนสุด'}` : `${by}แอบซ่อนขันไว้ในกองแล้ว`);
       break;
     case 'out':
       say(`${by}โดนอาบน้ำ ตกรอบ`);
@@ -829,7 +833,9 @@ function panelHtml() {
   if (g.phase === 'hide') {
     if (hiderOf(g) !== S.you) return box(`${name(hiderOf(g))} กำลังเอาขันไปซ่อนในกอง`, 'ไม่มีใครรู้ว่าซ่อนไว้ตรงไหน');
     const quick = [[0, 'บนสุด'], [1, 'ใบที่ 2'], [g.deck, 'ล่างสุด']].filter(([p], i, all) => p <= g.deck && all.findIndex(([q]) => q === p) === i);
+    const again = g.turn === S.you && drawsNext(g) === S.you ? g.turnsLeft - (g.stay ? 0 : 1) : 0;
     return `<h2>หนีทัน! เอาขันไปซ่อนตรงไหนดี</h2>
+      <p class="tally">${g.baths ? `ในกองยังมีขันใบอื่นอีก ${g.baths} ใบ` : 'ในกองไม่มีขันใบอื่นแล้ว'}${again ? ` ${g.baths ? 'และ' : 'แต่'}คุณต้องจั่วอีก ${again} ใบ` : ''}</p>
       <div class="hide"><input type="range" id="hidepos" min="0" max="${g.deck}" value="${ui.hidePos}" aria-label="ตำแหน่งที่ซ่อนขัน"><output id="hidelabel">${hideLabel()}</output></div>
       <div class="row">${quick.map(([p, t]) => btn('hidepos', t, { arg: p })).join('')}${btn('hide', 'ซ่อนตรงนี้', { cls: 'main' })}</div>`;
   }
@@ -1120,13 +1126,13 @@ function bubble(id, text, cls = '') {
   node.style.top = `${Math.min(spot.top + spot.height * 0.42, innerHeight - node.offsetHeight - 12)}px`;
 }
 
-function splash({ by, saved, kept, from }) {
+function splash({ by, saved, kept, from, other }) {
   const { avatar } = who(by);
   const name = esc(subject(by));
-  fx(`<div class="splash ${saved ? 'saved' : 'wet'} ${kept ? 'kept' : ''}"><div class="flood"></div>
-    <h2 class="first">${name}${from ? 'เจอขันที่ซุกไว้' : 'จั่วเจอขัน'}!</h2>
+  fx(`<div class="splash ${saved ? 'saved' : 'wet'} ${kept ? 'kept' : ''} ${other ? 'other' : ''}"><div class="flood"></div>
+    <h2 class="first">${name}${from ? 'เจอขันที่ซุกไว้' : other ? 'จั่วเจอขันอีกใบ' : 'จั่วเจอขัน'}!</h2>
     <div class="victim"><svg class="pour" aria-hidden="true"><use href="#dipper"/></svg>${catFace(avatar, false, 'face dry')}${catFace(avatar, !saved, 'face after')}</div>
-    <h2 class="then">${name}${kept ? 'ซุกขันไว้ทัน!' : saved ? 'หนีทัน!' : 'โดนอาบน้ำ!'}</h2></div>`, 3100);
+    <h2 class="then">${name}${kept ? 'ซุกขันไว้ทัน!' : saved ? 'หนีทัน!' : 'โดนอาบน้ำ!'}</h2>${other ? '<p>คนละใบกับที่คุณซ่อนไว้</p>' : ''}</div>`, 3100);
   sfx.play(saved ? 'safe' : 'splash');
   if (by === S.you) navigator.vibrate?.(saved ? [80, 60, 80] : [300]);
 }
@@ -1293,6 +1299,7 @@ const DO = {
   },
   hidepos(p) {
     ui.hidePos = Number(p);
+    ui.hideSet = true;
     $('#hidepos').value = p;
     $('#hidelabel').textContent = hideLabel();
   },
@@ -1325,6 +1332,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   if (e.target.id === 'hidepos') {
     ui.hidePos = Number(e.target.value);
+    ui.hideSet = true;
     $('#hidelabel').textContent = hideLabel();
   }
   if (e.target.id === 'chatbox') draft = e.target.value;

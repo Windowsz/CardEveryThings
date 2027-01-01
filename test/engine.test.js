@@ -868,3 +868,47 @@ test('กล่องพัสดุ: ได้ขันที่เพื่อ
   h.tick();
   assert.deepEqual([h.out, h.turn, h.phase], [['b'], 'a', 'play']);
 });
+
+test('ซ่อนขันแล้วต้องจั่วอีก: บอกเจ้าตัวคนเดียวว่าขันที่เจอเป็นคนละใบ และไม่บอกผิดเมื่อกองถูกยุ่ง', () => {
+  const start = (deck) => {
+    const g = new Game(['a', 'b', 'c', 'd']);
+    Object.assign(g, { turn: 'a', turnsLeft: 2, deck: [...deck], hands: { a: ['escape', 'escape', 'siam'], b: [], c: [], d: [] } });
+    g.drainEvents();
+    return g;
+  };
+  const last = (g, t) => g.drainEvents().findLast((e) => e.t === t);
+
+  let g = start(['bath', 'bath', 'siam', 'korat', 'bath']);
+  g.draw('a');
+  assert.equal(last(g, 'bath').only, null);
+  g.tick();
+  g.hide('a', 1);
+  assert.deepEqual(last(g, 'hidden'), { t: 'hidden', by: 'a', only: { a: { pos: 1 } } });
+  assert.deepEqual(g.deck, ['bath', 'bath', 'siam', 'korat', 'bath']);
+  g.draw('a');
+  const { other, only } = last(g, 'bath');
+  assert.equal(other, undefined); // คนอื่นไม่เห็น
+  assert.deepEqual(only, { a: { other: true } });
+
+  g = start(['bath', 'siam', 'bath']); // จั่วเจอใบที่ตัวเองซ่อนเอง
+  g.draw('a');
+  g.tick();
+  g.hide('a', 0);
+  g.draw('a');
+  assert.equal(last(g, 'bath').only, null);
+
+  g = start(['bath', 'bath', 'siam', 'korat']); // กองโดนสับไปแล้ว ไม่รู้ว่าใบไหน ก็ไม่บอก
+  g.draw('a');
+  g.tick();
+  g.hide('a', 1);
+  g.spoil('scratch', 'b');
+  g.draw('a');
+  assert.equal(last(g, 'bath').only, null);
+
+  g = start(['bath', 'siam', 'korat', 'bath']); // ล้วงใต้กองเจออีกใบ
+  g.draw('a');
+  g.tick();
+  g.hide('a', 2);
+  g.drawFrom('a', true);
+  assert.deepEqual(last(g, 'bath').only, { a: { other: true } });
+});

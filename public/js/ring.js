@@ -1,6 +1,8 @@
 // จัดที่นั่งเป็นวงรอบโต๊ะ ให้แมวตัวใหญ่ที่สุดเท่าที่ไม่ทับกันและไม่บังกองการ์ดกลางโต๊ะ
 const CENTER = { w: 178, h: 138 }; // ขนาดเล็กสุดของกลางโต๊ะที่ยังอ่านออก
-const CORNER = { w: 50, h: 32 }; // ที่ของปุ่มแซวมุมขวาล่าง (.shout ใน style.css)
+const CORNER = { w: 52, h: 38 }; // ที่ของปุ่มแซวมุมขวาล่าง (.shout ใน style.css)
+const TIGHT = { w: 50, h: 32 }; // คนแน่นโต๊ะจนแมวจะเล็กกว่า READABLE ยอมให้ชิดปุ่มอีกนิด
+const READABLE = 36;
 const SMALLEST = 34;
 const SHAPES = [2, 2.5, 3.2, 4.5]; // 2 = วงรีกลมๆ ยิ่งมากยิ่งเข้ามุมจอ ใช้ตอนคนเยอะบนจอเล็ก
 const STEPS = 480;
@@ -28,7 +30,7 @@ function around(n, line) {
   return spots;
 }
 
-function fit(n, width, height, shape, biggest) {
+function fit(n, width, height, shape, biggest, corner) {
   for (let size = biggest; ; size -= 2) {
     const w = Math.max(60, size + 18);
     const h = size + 24;
@@ -36,8 +38,8 @@ function fit(n, width, height, shape, biggest) {
     const spots = around(n, line);
     // ที่นั่งที่ล้ำมุมล่างให้ขยับหลบ ทำทั้งสองข้างโต๊ะจะได้ไม่เบี้ยว
     for (const s of spots) {
-      const dx = Math.abs(s.x) + w / 2 - (width / 2 - CORNER.w);
-      const dy = s.y + h / 2 - (height / 2 - CORNER.h);
+      const dx = Math.abs(s.x) + w / 2 - (width / 2 - corner.w);
+      const dy = s.y + h / 2 - (height / 2 - corner.h);
       if (dx <= 0 || dy <= 0) continue;
       if (dx < dy) s.x -= Math.sign(s.x) * dx;
       else s.y -= dy;
@@ -71,14 +73,15 @@ function badgeSides({ spots, size, w, h }) {
 }
 
 /** พิกัดวัดจากกลางโต๊ะ: size = ขนาดหน้าแมว, w/h = ขนาดที่นั่งรวมชื่อ, center = ที่ว่างกลางโต๊ะ, line = ขอบโต๊ะ, badge = ป้ายอยู่ซ้าย (-1) หรือขวา (1) */
-export function seatRing(n, width, height) {
+export function seatRing(n, width, height, corner = CORNER) {
   const biggest = Math.max(SMALLEST, Math.min(92, Math.floor(Math.min(width, height) * 0.2)));
   let best = null;
   for (const shape of SHAPES) {
-    const ring = fit(n, width, height, shape, biggest);
+    const ring = fit(n, width, height, shape, biggest, corner);
     // เลือกโต๊ะกลมไว้ก่อน เว้นแต่โต๊ะเหลี่ยมมนทำให้แมวใหญ่ขึ้นชัดเจน
     if (!best || ring.size > best.size + 5) best = ring;
   }
+  if (best.size < READABLE && corner === CORNER) return seatRing(n, width, height, TIGHT);
   badgeSides(best);
   return best;
 }

@@ -41,8 +41,9 @@ test('บันทึกชนกัน: คนแรกชนะ คนที�
   await Promise.all([a.close(), b.close()]);
 });
 
-test('ผู้เล่น 2 เครื่องผ่าน Redis จริง กดพร้อมกันแล้วไม่มีคำสั่งหาย', { skip }, async () => {
+test('ผู้เล่น 2 เครื่องผ่าน Redis จริง กดพร้อมกันแล้วไม่มีคำสั่งหาย', { skip }, async (t) => {
   const stores = [new RedisStore(url), new RedisStore(url)];
+  t.after(() => Promise.all(stores.map((s) => s.close()))); // ปิดเสมอ ไม่งั้นถ้าเทสต์ล้มจะค้างไม่จบ
   const hubs = stores.map((s) => new Hub(s));
   const player = (hub) => {
     const c = { log: [], conn: { send: (m) => c.log.push(m), close() {} } };
@@ -62,7 +63,6 @@ test('ผู้เล่น 2 เครื่องผ่าน Redis จริ�
     assert.equal(c.state().members.length, 2);
   }
   await Promise.all([hubs[0].leave(a.conn), hubs[1].leave(b.conn)]);
-  await Promise.all(stores.map((s) => s.close()));
 });
 
 test('หา URL ของ Redis เจอไม่ว่า Vercel จะตั้งชื่อตัวแปรแบบไหน', () => {
