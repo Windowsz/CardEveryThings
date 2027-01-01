@@ -532,23 +532,69 @@ function stashTable(hands, deck) {
   const g = table({ a: ['stash'], b: [], c: [], ...hands }, ['bath', ...deck]);
   g.extras = EXTRAS;
   g.draw('a');
-  assert.deepEqual(g.splash, { by: 'a', saved: true, kept: true, from: null });
-  g.tick();
   assert.deepEqual([g.turn, g.phase, g.hand('a').at(-1)], ['b', 'play', 'bath']);
   g.drainEvents();
   return g;
 }
 
-test('ซุกขัน: จั่วเจอขันแล้วเก็บไว้ในมือ ใช้ก่อนหนีทัน และทุกคนรู้ว่าใครซุก', () => {
+test('ซุกขัน: จั่วเจอขันแล้วเก็บไว้ในมือ ใช้ก่อนหนีทัน', () => {
   const g = stashTable({ a: ['escape', 'stash'] }, ['siam', 'bath']);
   assert.deepEqual(g.hand('a'), ['escape', 'bath']);
-  assert.deepEqual([g.discard, g.bathsInDeck()], [['stash'], 1]);
-  assert.deepEqual(g.view('c').players.map((p) => p.stash), [1, 0, 0]);
+  assert.deepEqual([g.discard, g.bathsInDeck()], [[], 1]);
   assert.equal(g.view('c').baths, 1);
   g.draw('b');
   g.draw('c');
   g.tick(); // c เปียก เหลือ 2 คน ขันใบสุดท้ายอยู่ในมือ a ต้องหล่นกลับเข้ากอง
   assert.deepEqual([g.turn, g.hand('a'), g.deck], ['a', ['escape'], ['bath']]);
+  assert.deepEqual([g.discard, g.cover, g.shown('a')], [['stash'], {}, 1]); // ไม่ลับแล้ว ทิ้งการ์ดที่ใช้ไป
+});
+
+test('ซุกขันเงียบ: คนอื่นเห็นเหมือนเพื่อนจั่วการ์ดธรรมดาทุกอย่าง ยกเว้นจำนวนขันในกอง', () => {
+  const ways = {
+    draw: (g) => g.draw('a'),
+    bottom: (g) => { g.play('a', { card: 'bottom' }); g.tick(); },
+    laser: (g) => { g.rand = () => 0; g.play('a', { card: 'laser' }); g.tick(); g.tick(); },
+    timeup: (g) => g.tick(),
+  };
+  for (const [way, go] of Object.entries(ways)) for (const turnsLeft of [1, 2]) {
+    const seenBy = (card) => {
+      const g = new Game(['a', 'b', 'c', 'd'], { rand: () => 0.5, extras: EXTRAS });
+      Object.assign(g, { turn: 'a', turnsLeft, out: ['d'], alive: ['a', 'b', 'c'], discard: ['siam'] });
+      g.hands = { a: ['stash', 'escape', 'bottom', 'laser'], b: ['korat'], c: ['manee'], d: [] };
+      g.deck = [card, 'siam', 'bath', 'siam', card];
+      g.drainEvents();
+      go(g);
+      const events = g.drainEvents();
+      assert.equal(g.hand('a').includes('bath'), card === 'bath', way);
+      const mine = events.find((e) => e.t === 'draw').only.a;
+      assert.deepEqual(mine, card === 'bath' ? { card, kept: true, other: false } : { card });
+      return ['b', 'c', 'd'].map((id) => {
+        const { baths, ...view } = g.view(id);
+        return { view, events: events.map(({ only, ...e }) => ({ ...e, ...only?.[id] })) };
+      });
+    };
+    assert.deepEqual(seenBy('bath'), seenBy('korat'), `${way} ${turnsLeft}`);
+  }
+});
+
+test('ซุกขันเงียบ: หยิบการ์ดคว่ำได้ทุกใบที่เห็น และความลับย้ายตามมือที่สลับไป', () => {
+  for (let i = 0; i < 3; i++) {
+    const g = stashTable({ a: ['stash', 'siam'], b: ['sneak'] }, ['korat', 'bath']);
+    g.play('b', { card: 'sneak', target: 'a' });
+    g.tick();
+    assert.equal(g.view('b').players[0].count, 3); // siam + ขัน + การ์ดซุกขันที่ใช้ไปแล้ว
+    assert.equal(g.view('a').players[0].count, 2); // เจ้าตัวเห็นเท่าที่มีจริง
+    g.rob('b', i);
+    assert.ok(g.hand('b').includes('siam') || g.splash?.from === 'a', `ใบที่ ${i}`);
+  }
+  const g = stashTable({ a: ['stash', 'trade'], b: ['siam'], c: ['korat'] }, ['manee', 'manee', 'manee', 'bath']);
+  g.draw('b');
+  g.draw('c');
+  g.drainEvents();
+  g.play('a', { card: 'trade', target: 'c' });
+  g.tick();
+  assert.deepEqual(g.drainEvents().find((e) => e.t === 'trade').only, { c: { bath: true } }); // คนที่ได้ขันไปต้องรู้ตัว คนเดียว
+  assert.deepEqual([g.cover, g.view('b').players.map((p) => p.count), g.discard], [{ c: 1 }, [2, 2, 2], ['trade']]);
 });
 
 test('ซุกขัน: เล่นเอง ใช้เป็นคู่ หรือใช้ในชุด 5 แบบไม่ได้', () => {
@@ -576,6 +622,7 @@ test('ซุกขัน: ใครมาหยิบ ขอ หรือสล�
     assert.ok(wet.drainEvents().every((e) => e.t !== 'steal' && e.t !== 'give'));
     wet.tick();
     assert.deepEqual([wet.turn, wet.out, wet.bathsInDeck(), wet.stashed('a')], ['c', ['b'], 1, 0], way);
+    assert.ok(wet.discard.includes('stash') && wet.shown('a') === wet.hand('a').length, way); // ความลับแตกแล้ว
 
     const dry = stashTable({ b: ['escape', ...cards] }, ['korat', 'bath']);
     take(dry);
@@ -601,8 +648,7 @@ test('ซุกขัน: คนที่ซุกอยู่ไปสลับ
 
 test('ซุกขัน: ในกองไม่เหลือขัน คนซุกตกรอบ หรือโดนสะบัดน้ำ ขันหล่นกลับเข้ากอง', () => {
   const g = stashTable({ b: ['stash'] }, ['bath', 'siam', 'siam', 'siam']);
-  g.draw('b');
-  g.tick(); // ทั้ง 2 ใบอยู่ในมือหมดแล้ว
+  g.draw('b'); // ทั้ง 2 ใบอยู่ในมือหมดแล้ว
   assert.deepEqual([g.turn, g.bathsInDeck(), g.stashed('a'), g.stashed('b')], ['c', 2, 0, 0]);
   assert.deepEqual(g.drainEvents().filter((e) => e.t === 'fell').map((e) => e.by), ['a', 'b']);
 
@@ -641,7 +687,7 @@ test('เล่นสุ่มทุกท่าพร้อมการ์ด�
         if (roll < 0.004) g.forfeit(pick(g.order));
         else if (wet && roll < 0.08) g.prank(wet, rand() < 0.5 ? null : pick(g.alive));
         else if (phase === 'hide') g.hide(g.hider, Math.floor(rand() * (g.deck.length + 1)));
-        else if (phase === 'sneak') g.rob(turn, Math.floor(rand() * g.hand(g.sneak.target).length));
+        else if (phase === 'sneak') g.rob(turn, Math.floor(rand() * g.shown(g.sneak.target)));
         else if (phase === 'favor') g.give(g.favor.target, pick(g.hand(g.favor.target)));
         else if (phase === 'pending' && roll < 0.3) g.nope(pick(g.alive));
         else if (phase === 'play' && roll < 0.65) {
@@ -654,7 +700,7 @@ test('เล่นสุ่มทุกท่าพร้อมการ์ด�
         if (!(err instanceof RuleError)) throw err;
       }
       const where = `seed ${seed} step ${steps} ${g.phase}`;
-      for (const e of g.drainEvents()) met.add(e.kept ? 'kept' : e.from ? 'trap' : e.t);
+      for (const e of g.drainEvents()) met.add(e.only && Object.values(e.only).some((x) => x.kept) ? 'quiet' : e.kept ? 'kept' : e.from ? 'trap' : e.t);
       const all = [...g.deck, ...g.discard, ...Object.values(g.hands).flat()];
       for (const t of EXTRAS) if (!extras.includes(t)) assert.ok(!all.includes(t), `${where} มี ${t}`);
       assert.ok(all.every((c) => typeof c === 'string') && !g.discard.includes('bath'), where);
@@ -666,6 +712,7 @@ test('เล่นสุ่มทุกท่าพร้อมการ์ด�
       const hidden = g.alive.reduce((sum, id) => sum + g.stashed(id), 0);
       assert.equal(g.bathsInDeck() + hidden + held, g.alive.length - 1, where);
       if (!held) assert.ok(g.bathsInDeck() > 0, where);
+      for (const [id, n] of Object.entries(g.cover)) assert.ok(n > 0 && n <= g.stashed(id) && g.alive.includes(id), `${where} cover`);
       assert.ok(held || g.alive.includes(g.turn), where); // เจ้าของเทิร์นตกรอบหรือออกไประหว่างที่คนอื่นถือขันอยู่ได้
       assert.ok(g.alive.includes(g.next()), where);
       assert.ok(g.next() !== g.turn, where);
@@ -673,7 +720,7 @@ test('เล่นสุ่มทุกท่าพร้อมการ์ด�
     }
     assert.deepEqual([...g.out, g.winner].sort(), [...g.order].sort());
   }
-  for (const t of ['kept', 'trap', 'stashed', 'fell', 'revive', 'fizzle', 'prank', 'left', 'win', 'show', 'orange', 'zoom', 'parcel']) assert.ok(met.has(t), t);
+  for (const t of ['quiet', 'kept', 'trap', 'stashed', 'fell', 'revive', 'fizzle', 'prank', 'left', 'win', 'show', 'orange', 'zoom', 'parcel']) assert.ok(met.has(t), t);
 });
 
 /** เล่นการ์ดที่ต้องโชว์ แล้วเดินไปถึงตอนโชว์ rolls = ผลสุ่มที่อยากได้ */

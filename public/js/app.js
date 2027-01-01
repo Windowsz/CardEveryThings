@@ -419,6 +419,13 @@ function react(ev) {
       if (mine) toast('หมดเวลา เกมจั่วให้แล้ว');
       break;
     case 'draw':
+      if (ev.kept) {
+        // ภาพกับเสียงต้องคล้ายจั่วธรรมดา คนนั่งข้างๆ จะได้ไม่รู้
+        say(`คุณจั่วเจอขัน${ev.other ? 'อีกใบ' : ''} แอบซุกไว้แล้ว`);
+        flash('bath', 'แอบซุกไว้แล้ว มีแค่คุณที่รู้', 2800);
+        sfx.play('draw');
+        break;
+      }
       say(`${by}${ev.bottom ? 'ล้วงใต้กอง' : 'จั่ว'}${ev.card ? `ได้${cardName(ev.card)}` : ev.bottom ? 'ไป 1 ใบ' : 'การ์ด'}`);
       if (ev.card) flash(ev.card, ev.bottom ? 'ล้วงใต้กองได้' : 'จั่วได้');
       sfx.play('draw');
@@ -449,7 +456,7 @@ function react(ev) {
     case 'trade':
       say(`${by}สลับการ์ดทั้งมือกับ${sp(ev.to)}`);
       if (mine) toast(`นี่คือการ์ดที่ได้จาก ${nameOf(ev.to)}`);
-      else if (ev.to === S.you) toast(`${by}สลับการ์ดทั้งมือกับคุณแล้ว`);
+      else if (ev.to === S.you) toast(ev.bath ? `มือที่ได้จาก ${nameOf(ev.by)} มีขันซุกอยู่! ใครหยิบไปคนนั้นโดน` : `${by}สลับการ์ดทั้งมือกับคุณแล้ว`);
       break;
     case 'prank':
       say(ev.to ? `${by}สะบัดน้ำใส่${sp(ev.to)}ทำ${cardName(ev.card)}หล่น` : `${by}สะบัดน้ำใส่กองจั่ว การ์ดสับใหม่หมด`);
@@ -614,7 +621,7 @@ function saveLook() {
 // ---------- ห้องรอ ----------
 
 const EXTRA_HINT = {
-  stash: 'เจอขันแล้วเก็บไว้ในมือได้ ใครมาหยิบไปโดนแทน',
+  stash: 'เจอขันแล้วแอบเก็บไว้ในมือ ใครมาหยิบไปโดนแทน',
   dryer: 'เป่าเพื่อนที่เปียกให้กลับมาเล่น แต่ขันเพิ่ม 1 ใบ',
   orange: 'สุ่มว่าจะช่วยหรือจะป่วน เอาแน่เอานอนไม่ได้',
   laser: 'จุดแดงหยุดที่ใคร คนนั้นต้องจั่วแทน',
@@ -748,8 +755,8 @@ function catsHtml() {
     const canAim = ui.aim && canTarget(p, ui.aim);
     const cls = ['cat', turn && 'turn', !p.alive && 'out', p.id === S.you && 'me', ui.aim && !canAim && 'dim', canAim && 'aim',
       g.pending?.target === p.id && 'hit', (g.favor ?? g.sneak)?.target === p.id && 'hit', p.alive && !seat?.online && 'away'].filter(Boolean).join(' ');
-    const inner = `<span class="ring">${p.stash ? '<svg class="loot" aria-hidden="true"><use href="#dipper"/></svg>' : ''}${catFace(avatar, !p.alive)}</span><b>${esc(name)}</b>${
-      p.alive ? `<span class="n" aria-label="${p.count} ใบ${p.stash ? ' ซุกขันอยู่' : ''}">${p.count}</span>` : ''}${more ? `<span class="x" aria-label="เหลือ ${g.turnsLeft} เทิร์น">×${g.turnsLeft}</span>` : ''}`;
+    const inner = `<span class="ring">${catFace(avatar, !p.alive)}</span><b>${esc(name)}</b>${
+      p.alive ? `<span class="n" aria-label="${p.count} ใบ">${p.count}</span>` : ''}${more ? `<span class="x" aria-label="เหลือ ${g.turnsLeft} เทิร์น">×${g.turnsLeft}</span>` : ''}`;
     return `<li data-id="${p.id}" class="${spots[i].badge < 0 ? 'west' : ''}" style="${at(spots[i].x, spots[i].y)}">${canAim
       ? `<button type="button" class="${cls}" data-do="aim" data-arg="${p.id}" data-k="aim${p.id}">${inner}</button>`
       : `<div class="${cls}">${inner}</div>`}</li>`;
@@ -809,7 +816,7 @@ function panelHtml() {
     }[g.show.kind]);
   }
 
-  if (g.phase === 'splash') return box(`${sub(g.splash.by)}${g.splash.from ? 'เจอขันที่ซุกไว้!' : 'จั่วเจอขัน!'}`);
+  if (g.phase === 'splash') return box(`${sub(g.splash.by)}${g.splash.from ? `เจอขันที่${esc(sp(g.splash.from))}ซุกไว้!` : 'จั่วเจอขัน!'}`);
 
   if (g.phase === 'favor') {
     const { by, target } = g.favor;
@@ -1009,9 +1016,9 @@ function fx(html, ms) {
   return node;
 }
 
-function flash(type, caption) {
+function flash(type, caption, ms = 1500) {
   $('#fx .flash')?.remove();
-  fx(`<div class="flash"><p>${esc(caption)}</p>${card(type)}</div>`, 1500);
+  fx(`<div class="flash"><p>${esc(caption)}</p>${card(type)}</div>`, ms);
 }
 
 function prankFx({ by, to, card: lost }) {
@@ -1129,10 +1136,11 @@ function bubble(id, text, cls = '') {
 function splash({ by, saved, kept, from, other }) {
   const { avatar } = who(by);
   const name = esc(subject(by));
-  fx(`<div class="splash ${saved ? 'saved' : 'wet'} ${kept ? 'kept' : ''} ${other ? 'other' : ''}"><div class="flood"></div>
-    <h2 class="first">${name}${from ? 'เจอขันที่ซุกไว้' : other ? 'จั่วเจอขันอีกใบ' : 'จั่วเจอขัน'}!</h2>
+  const why = from ? `ขันที่${sp(from)}ซุกไว้` : other ? 'คนละใบกับที่คุณซ่อนไว้' : '';
+  fx(`<div class="splash ${saved ? 'saved' : 'wet'} ${kept ? 'kept' : ''} ${why ? 'why' : ''}"><div class="flood"></div>
+    <h2 class="first">${name}${from ? 'เจอขัน' : other ? 'จั่วเจอขันอีกใบ' : 'จั่วเจอขัน'}!</h2>
     <div class="victim"><svg class="pour" aria-hidden="true"><use href="#dipper"/></svg>${catFace(avatar, false, 'face dry')}${catFace(avatar, !saved, 'face after')}</div>
-    <h2 class="then">${name}${kept ? 'ซุกขันไว้ทัน!' : saved ? 'หนีทัน!' : 'โดนอาบน้ำ!'}</h2>${other ? '<p>คนละใบกับที่คุณซ่อนไว้</p>' : ''}</div>`, 3100);
+    <h2 class="then">${name}${kept ? 'ซุกขันไว้ทัน!' : saved ? 'หนีทัน!' : 'โดนอาบน้ำ!'}</h2>${why ? `<p>${esc(why)}</p>` : ''}</div>`, 3100);
   sfx.play(saved ? 'safe' : 'splash');
   if (by === S.you) navigator.vibrate?.(saved ? [80, 60, 80] : [300]);
 }

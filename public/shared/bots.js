@@ -73,16 +73,16 @@ export function decide(view, id, memo, played, rand) {
 
   // ไม่มีหนีทันแล้ว: ขอแลกมือกับคนที่มีการ์ดเยอะสุด
   const rich = rivals.reduce((a, b) => (b.count > a.count ? b : a));
-  if (has('trade') && !has('escape') && !rich.stash && rich.count >= hand.length) return { a: 'play', card: 'trade', n: 1, target: rich.id };
+  if (has('trade') && !has('escape') && rich.count >= hand.length) return { a: 'play', card: 'trade', n: 1, target: rich.id };
 
   // มือตัวเองไม่มีอะไรน่าหวง ค่อยชวนแลกทั้งวง
   if (!has('escape') && !has('stash') && played < 2) {
-    if (has('zoom') && rivals.every((p) => !p.stash) && rivals.some((p) => p.count > hand.length)) return { a: 'play', card: 'zoom', n: 1 };
+    if (has('zoom') && rivals.some((p) => p.count > hand.length)) return { a: 'play', card: 'zoom', n: 1 };
     if (has('parcel') && hand.length > 1 && rivals.some((p) => p.count) && rand() < 0.5) return { a: 'play', card: 'parcel', n: 1 };
   }
   if (has('orange') && !scared && played < 2 && rand() < 0.3) return { a: 'play', card: 'orange', n: 1 };
 
-  const others = rivals.filter((p) => p.count > 0 && !p.stash); // ไม่หยิบจากคนที่ซุกขันไว้
+  const others = rivals.filter((p) => p.count > 0);
   if (others.length && played < 2 && rand() < 0.5) {
     const target = pickFrom(others, rand).id;
     const cats = [...new Set(hand)].filter((c) => CARDS[c].cat);

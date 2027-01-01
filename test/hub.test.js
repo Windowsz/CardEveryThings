@@ -362,14 +362,14 @@ test('ไดร์เป่าขนใช้กับเพื่อนที�
   for (let i = 0; i < 9; i++) await me.send({ type: 'bot' });
   await me.send({ type: 'settings', length: 'quick', turnSecs: 15, stash: true, dryer: true });
   const kinds = new Set();
-  for (let round = 0; round < 6 && !(kinds.has('revive') && kinds.has('stashed')); round++) {
+  for (let round = 0; round < 6 && !(kinds.has('revive') && kinds.has('trap')); round++) {
     await me.send({ type: 'start' });
     for (let i = 0; i < 2500 && me.state.game.phase !== 'over'; i++) await pass(1000);
     assert.equal(me.state.game.phase, 'over');
-    for (const e of me.inbox.flatMap((m) => m.events ?? [])) kinds.add(e.t);
+    for (const e of me.inbox.flatMap((m) => m.events ?? [])) kinds.add(e.t === 'bath' && e.from ? 'trap' : e.t);
     me.inbox = [];
   }
-  assert.ok(kinds.has('revive') && kinds.has('stashed'));
+  assert.ok(kinds.has('revive') && kinds.has('trap')); // บอทไม่รู้ว่าใครซุก เลยโดนกับดักได้
 
   const r = createRoom('12345');
   const [a, b, c] = ['ก', 'ข', 'ค'].map((name) => join(r, { name, avatar: 0, sid: name }, 1));

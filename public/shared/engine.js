@@ -94,6 +94,7 @@ export class Game {
     this.spun = false; // แมวส้มทำให้ต้องจั่วเพิ่มในเทิร์นนี้
     this.sub = null; // เจ้าของเทิร์นเพิ่งโดนเป่าขน กำลังเล่นแทนตาของใคร
     this.spied = {}; // สิ่งที่แต่ละคนส่องไว้ {id: {at, cards, gone, why}} ดู view()
+    this.cover = {}; // การ์ดซุกขันที่ใช้เงียบๆ ไปแล้วกี่ใบ {id: n} คนอื่นยังนับเป็นการ์ดในมือ จนกว่าขันจะหลุดมือ
     this.hid = null; // ขันใบล่าสุดที่เพิ่งซ่อน {by, pos} ตราบใดที่ยังรู้แน่ว่าอยู่ตรงไหน
     this.dir = 1; // ทิศที่วงเล่น 1 = ตามลำดับ, -1 = ย้อนทาง
     this.pranks = []; // แมวเปียกที่รอสะบัดน้ำตอนเปลี่ยนตา [{by, target}]
@@ -111,7 +112,7 @@ export class Game {
   static from(data, rand = secureRandom) {
     // ค่าตั้งต้นเผื่อเกมที่เริ่มไว้ก่อนมีการ์ดชุดนี้
     const fresh = {
-      dir: 1, pranks: [], pranked: [], spied: {}, hid: null, extras: [], gone: [], sub: null,
+      dir: 1, pranks: [], pranked: [], spied: {}, hid: null, cover: {}, extras: [], gone: [], sub: null,
       show: null, caught: [], stay: false, spun: false, hider: data.phase === 'hide' ? data.turn : null,
     };
     return Object.assign(Object.create(Game.prototype), fresh, data, { rand, events: [] });
@@ -162,7 +163,24 @@ export class Game {
     return true;
   }
 
+  /** จำนวนการ์ดที่คนอื่นเห็น ถ้าซุกขันแล้วการ์ดไม่เพิ่ม เพื่อนจะจับได้ */
+  shown(id) {
+    return this.hand(id).length + (this.cover[id] ?? 0);
+  }
+
+  /** ขันที่ซุกไว้หลุดมือไปแล้ว ไม่ใช่ความลับอีก ทิ้งการ์ดซุกขันที่ใช้ไปให้ทุกคนเห็น */
+  uncover() {
+    for (const id of Object.keys(this.cover)) {
+      while (this.cover[id] > this.stashed(id)) {
+        this.cover[id]--;
+        this.discard.push('stash');
+      }
+      if (!this.cover[id]) delete this.cover[id];
+    }
+  }
+
   setPhase(phase) {
+    this.uncover();
     this.phase = phase;
     this.stamp++;
   }
@@ -186,6 +204,7 @@ export class Game {
     const n = this.stashed(id);
     if (!n) return;
     this.hands[id] = this.hand(id).filter((c) => c !== 'bath');
+    this.uncover();
     this.tuck(n, 'fell', id);
     this.emit('fell', { by: id });
   }
@@ -281,16 +300,16 @@ export class Game {
       if (own) this.hid = null;
       else if (!bottom) this.hid.pos--;
     }
-    if (card !== 'bath') {
-      this.hand(id).push(card);
-      this.emit('draw', { by: id, bottom }, { [id]: { card } });
-      this.endTurn();
-      return;
-    }
-    this.meetBath(id, { bottom });
+    const kept = card === 'bath' && this.take(id, 'stash');
+    if (card === 'bath' && !kept) return this.meetBath(id, { bottom });
+    // ซุกขันจากกองต้องเงียบ: ทุกอย่างที่คนอื่นเห็นต้องเหมือนจั่วการ์ดธรรมดา
+    if (kept) this.cover[id] = (this.cover[id] ?? 0) + 1;
+    this.hand(id).push(card);
+    this.emit('draw', { by: id, bottom }, { [id]: kept ? { card, kept, other: this.hid?.by === id } : { card } });
+    this.endTurn();
   }
 
-  /** เจอขัน จั่วเอง หรือไปเอามาจากมือคนที่ซุกไว้ (from) ก็โดนเหมือนกัน: ใช้ซุกขันก่อน แล้วค่อยหนีทัน */
+  /** เจอขันต่อหน้าทุกคน จั่วเองหรือไปเอามาจากมือคนที่ซุกไว้ (from) ใช้ซุกขันก่อน แล้วค่อยหนีทัน */
   meetBath(id, { bottom = false, from = null }) {
     const kept = this.take(id, 'stash');
     const saved = kept || this.take(id, 'escape');
@@ -332,10 +351,11 @@ export class Game {
   rob(id, i) {
     need(this.phase === 'sneak' && this.sneak.by === id, 'ตอนนี้หยิบการ์ดเพื่อนไม่ได้');
     const { target } = this.sneak;
-    need(Number.isInteger(i) && i >= 0 && i < this.hand(target).length, 'ไม่มีการ์ดใบนั้น');
+    need(Number.isInteger(i) && i >= 0 && i < this.shown(target), 'ไม่มีการ์ดใบนั้น');
     this.sneak = null;
     this.setPhase('play');
-    this.steal(id, target, i);
+    const { length } = this.hand(target);
+    this.steal(id, target, i < length ? i : Math.floor(this.rand() * length));
   }
 
   steal(by, to, i) {
@@ -384,6 +404,7 @@ export class Game {
         const [card] = hand.splice(Math.floor(this.rand() * hand.length), 1);
         if (card === 'bath') this.tuck(1, 'fell', target);
         else this.discard.push(card);
+        this.uncover();
         this.emit('prank', { by, to: target, card });
         return;
       }
@@ -407,6 +428,7 @@ export class Game {
     while (this.bathsInDeck() + hidden() + held > this.alive.length - 1) {
       if (!this.bathsInDeck()) { // เหลือแต่ใบที่ซุกไว้
         this.take(this.alive.find((p) => this.stashed(p)), 'bath');
+        this.uncover();
         continue;
       }
       this.deck.splice(this.deck.indexOf('bath'), 1);
@@ -523,7 +545,9 @@ export class Game {
       case 'trade':
         if (this.hand(p.target).length) {
           [this.hands[p.by], this.hands[p.target]] = [this.hand(p.target), this.hand(p.by)];
-          this.emit('trade', { by: p.by, to: p.target });
+          [this.cover[p.by], this.cover[p.target]] = [this.cover[p.target] ?? 0, this.cover[p.by] ?? 0];
+          this.uncover();
+          this.emit('trade', { by: p.by, to: p.target }, this.stashed(p.target) ? { [p.target]: { bath: true } } : null);
           if (this.take(p.by, 'bath')) { // ได้ขันที่เพื่อนซุกไว้มาด้วย โดนทีเดียวพอ ถ้ามีอีกให้หล่นเข้ากอง
             this.spill(p.by);
             this.meetBath(p.by, { from: p.target });
@@ -609,10 +633,12 @@ export class Game {
   passHands(by) {
     const ring = this.circle(by);
     const hands = ring.map((p) => this.hand(p));
+    const cover = ring.map((p) => this.cover[p] ?? 0);
     const only = {};
     ring.forEach((p, i) => {
       const from = (i || ring.length) - 1;
       this.hands[p] = hands[from];
+      this.cover[p] = cover[from];
       only[p] = { from: ring[from] };
     });
     this.emit('zoom', { by }, only);
@@ -702,6 +728,7 @@ export class Game {
     this.alive = this.alive.filter((p) => p !== id);
     if (this.alive.length > 1) this.spill(id);
     this.hands[id] = [];
+    delete this.cover[id];
     delete this.spied[id];
     this.out.push(id);
     if (this.alive.length === 1) {
@@ -776,10 +803,10 @@ export class Game {
       spy: this.spied[id] ? { ...this.spied[id] } : null,
       dir: this.dir,
       prank: this.prankState(id),
-      players: this.order.map((p) => ({ id: p, alive: this.alive.includes(p), count: this.hand(p).length, stash: this.stashed(p) })),
+      players: this.order.map((p) => ({ id: p, alive: this.alive.includes(p), count: p === id ? this.hand(p).length : this.shown(p) })),
       hand: [...this.hand(id)].sort((a, b) => HAND_TYPES.indexOf(a) - HAND_TYPES.indexOf(b)),
       deck: this.deck.length,
-      baths: this.bathsInDeck(), // ทุกคนนับเองได้อยู่แล้วจากจำนวนคนที่เหลือ กับขันที่ซุกไปต่อหน้าทุกคน
+      baths: this.bathsInDeck(), // เบาะแสเดียวว่ามีคนซุก: ลดลงโดยไม่มีใครเจอขัน
       discard: [...this.discard],
       pending: this.pending && { ...this.pending },
       favor: this.favor && { ...this.favor },
