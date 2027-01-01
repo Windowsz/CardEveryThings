@@ -1,11 +1,6 @@
 // บอทเห็นเฉพาะสิ่งที่ผู้เล่นคนหนึ่งเห็น (game.view) ไม่แอบดูกองจั่วหรือไพ่คนอื่น
 import { CARDS } from './cards.js';
 
-export const BOT_NAMES = [
-  'โมจิ', 'ชาเย็น', 'หมูแฮม', 'เฉาก๊วย', 'ถุงเงิน', 'บัวลอย', 'ข้าวปั้น', 'กะทิ',
-  'ทองหยอด', 'มะลิ', 'ถั่วดำ', 'ส้มจี๊ด', 'น้ำพริก', 'ปาท่องโก๋', 'ลูกชุบ',
-];
-
 // การ์ดที่บอทยอมเสียก่อน -> หวงที่สุด
 const VALUE = ['bath', 'siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'zoom', 'parcel', 'beg', 'sneak', 'trade', 'orange', 'peek', 'arrange', 'pass', 'point', 'reverse', 'sleep', 'laser', 'dryer', 'ignore', 'stash', 'escape'];
 

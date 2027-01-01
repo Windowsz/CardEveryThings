@@ -1,27 +1,12 @@
 // กติกาเกมล้วนๆ ไม่มีเครือข่าย ไม่มีตัวจับเวลา ใช้ร่วมกันทั้งเซิร์ฟเวอร์และเบราว์เซอร์
-import { CARDS, HAND_TYPES, MAX_PLAYERS, MIN_PLAYERS, typesWith } from './cards.js';
+import { need, RuleError, secureRandom, shuffle } from '../../shared/common.js';
+import { CARDS, HAND_TYPES, typesWith } from './cards.js';
+
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 15;
 
 const HAND_SIZE = 7;
 const BACK_SIZE = 3; // การ์ดที่ได้ตอนโดนเป่าขนกลับเข้าวง
-
-/** เล่นผิดกติกา ข้อความนี้ส่งให้ผู้เล่นเห็นได้เลย */
-export class RuleError extends Error {}
-
-const need = (ok, msg) => {
-  if (!ok) throw new RuleError(msg);
-};
-
-export function secureRandom() {
-  return globalThis.crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
-}
-
-export function shuffle(list, rand) {
-  for (let i = list.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [list[i], list[j]] = [list[j], list[i]];
-  }
-  return list;
-}
 
 /** จำนวนการ์ดปลอดภัยสูงสุดในกองจั่ว ยิ่งน้อยเกมยิ่งจบเร็ว */
 function safeCap(players, length) {

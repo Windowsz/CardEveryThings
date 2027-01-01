@@ -1,6 +1,6 @@
 // หน้าตาแมวเก็บเป็นตัวเลขต่อกัน เช่น "0-1-0-0-0-5-0-1" เรียงตาม PARTS ข้างล่าง
 // ที่นี่มีแค่ชื่อกับจำนวนตัวเลือก ภาพวาดอยู่ใน public/js/art.js ลำดับต้องตรงกัน (มีเทสต์คอยเช็ก)
-import { secureRandom } from './engine.js';
+import { secureRandom } from './common.js';
 
 export const PARTS = {
   fur: {

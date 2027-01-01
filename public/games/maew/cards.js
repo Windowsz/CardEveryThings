@@ -1,7 +1,4 @@
 // รายละเอียดการ์ดทั้งหมด อยากเปลี่ยนชื่อหรือคำอธิบายการ์ด แก้ที่ไฟล์นี้ที่เดียว
-export const MAX_PLAYERS = 15;
-export const MIN_PLAYERS = 2;
-
 // perDeck = จำนวนใบต่อ 1 สำรับ (ใช้ 1 สำรับต่อผู้เล่น 5 คน), aim = ต้องเลือกเพื่อน 1 คน
 // extra = การ์ดเสริม มีเฉพาะห้องที่หัวห้องเปิดไว้
 export const CARDS = {
@@ -131,9 +128,3 @@ export const HAND_TYPES = TYPES.filter((t) => t !== 'bath');
 export const EXTRAS = TYPES.filter((t) => CARDS[t].extra);
 /** การ์ดที่มีในเกมนี้ extras = การ์ดเสริมที่ห้องเปิดไว้ */
 export const typesWith = (extras) => HAND_TYPES.filter((t) => !CARDS[t].extra || extras.includes(t));
-
-export const EMOTES = ['เมี้ยว!', '555', 'ฝากไว้ก่อนเถอะ', 'รอดแล้ว!', 'เร็วๆ หน่อย', 'ขอโทษน้า',
-  'กากๆ', 'บ๊ายบายนะจ้ะ', 'ไหวป่าวน้อง', 'ก็มาดิค๊าบ', 'สบายๆป่ะ', 'โดนแน่ อิอิ', 'ไม่ร้องน๊า โอ๋เอ๋ โอ๋เอ๋'];
-
-export const LENGTHS = { quick: 'เร็ว', normal: 'ปกติ' };
-export const TURN_SECS = [15, 30, 60];

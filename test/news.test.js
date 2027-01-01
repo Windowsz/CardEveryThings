@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NEWS, unseen } from '../public/js/news.js';
-import { CARDS } from '../public/shared/cards.js';
+import { CARDS } from '../public/games/maew/cards.js';
 
 test('ประกาศของใหม่: รหัสไม่ซ้ำ ข้อความครบ การ์ดที่อ้างถึงมีจริง', () => {
   assert.equal(new Set(NEWS.map((n) => n.id)).size, NEWS.length);

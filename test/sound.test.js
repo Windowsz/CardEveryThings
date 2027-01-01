@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { EFFECTS, FILES, WORDS } from '../public/js/sound.js';
-import { EMOTES } from '../public/shared/cards.js';
+import { EMOTES } from '../public/shared/common.js';
 
 test('มีไฟล์เสียงครบทุกอันที่เกมเรียก และไม่มีไฟล์เกิน', () => {
   assert.equal(WORDS.length, EMOTES.length);

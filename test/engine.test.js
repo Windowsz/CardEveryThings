@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EXTRAS, HAND_TYPES } from '../public/shared/cards.js';
-import { Game, RuleError, shuffle } from '../public/shared/engine.js';
+import { EXTRAS, HAND_TYPES } from '../public/games/maew/cards.js';
+import { Game } from '../public/games/maew/engine.js';
+import { RuleError, shuffle } from '../public/shared/common.js';
 import { seeded } from './helpers/seeded.js';
 
 const ids = (n) => Array.from({ length: n }, (_, i) => `p${i}`);

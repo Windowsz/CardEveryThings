@@ -1,13 +1,11 @@
 // ห้องเกม: ข้อมูลธรรมดา + ฟังก์ชันที่แก้ข้อมูลนั้น ไม่มีตัวจับเวลาหรือเครือข่ายในไฟล์นี้
 // ทุกฟังก์ชันรับ now เข้ามา เพื่อให้เครื่องไหนก็เดินเกมต่อจากเครื่องอื่นได้
-import { EMOTES, EXTRAS, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS } from './cards.js';
-import { Game, RuleError, secureRandom } from './engine.js';
+// กติกาของแต่ละเกมอยู่ใน public/games/<ชื่อเกม>/ ห้องรู้แค่ว่าเลือกเกมไหนอยู่ (room.kind)
+import { BOT_NAMES, EMOTES, MAX_PLAYERS, RuleError, secureRandom, TURN_SECS } from './common.js';
+import { FIRST, GAMES, isGame } from './games.js';
 import { cleanLook, parseLook } from './looks.js';
-import { BOT_NAMES, decide, prankTarget, wantsNope } from './bots.js';
 
 const SEC = 1000;
-const PHASE_MS = { pending: 4 * SEC, splash: 3.2 * SEC, favor: 25 * SEC, hide: 25 * SEC, sneak: 25 * SEC, arrange: 25 * SEC };
-const SHOW_MS = { orange: 3.2 * SEC, laser: 4.6 * SEC, zoom: 2.6 * SEC, parcel: 3.2 * SEC }; // ให้ทันภาพใน app.js
 const OFFLINE_ACTOR_MS = 8 * SEC; // คนที่หลุดไปได้เวลาแค่นี้ เพื่อนจะได้ไม่ต้องรอนาน
 const RETURN_MS = 12 * SEC; // กลับมาทันตอนเป็นตาตัวเอง ได้เวลาอย่างน้อยเท่านี้
 const SEEN_TIMEOUT = 75 * SEC;
@@ -18,20 +16,27 @@ const CHAT_KEEP = 20; // เก็บย้อนหลังไว้ให้�
 const CHAT_MAX = 100;
 const CHAT_GAP = 0.7 * SEC;
 const ASK_GAP = 10 * SEC; // ขอรีเกมซ้ำได้ห่างกันเท่านี้
-const BOT_PRANK = 0.15; // โอกาสต่อเทิร์นที่บอทเปียกจะลุกมาแกล้ง
 
 const uid = () => globalThis.crypto.randomUUID().replaceAll('-', '');
 
+// ค่าตั้งต้นของทุกเกมอยู่ด้วยกัน เปลี่ยนเกมไปมาแล้วที่ตั้งไว้ไม่หาย
+const OPTIONS = Object.assign({}, ...Object.values(GAMES).map((g) => g.settings));
+const defaults = () => ({ turnSecs: 30, ...Object.fromEntries(Object.entries(OPTIONS).map(([k, { start }]) => [k, start])) });
+const rulesOf = (room) => GAMES[room.kind];
+
 export function hydrate(data) {
-  return { ...data, game: data.game && Game.from(data.game) };
+  // ห้องที่สร้างไว้ก่อนจะมีหลายเกม ไม่มี kind และยังไม่มีค่าตั้งของเกมใหม่
+  const kind = data.kind ?? FIRST;
+  return { ...data, kind, settings: { ...defaults(), ...data.settings }, game: data.game && GAMES[kind].restore(data.game) };
 }
 
-export function createRoom(code) {
+export function createRoom(code, kind) {
   return {
     code,
     v: 0,
+    kind: isGame(kind) ? kind : FIRST,
     hostId: null,
-    settings: { length: 'normal', turnSecs: 30, ...Object.fromEntries(EXTRAS.map((t) => [t, false])) },
+    settings: defaults(),
     members: [],
     roster: {}, // ชื่อกับหน้าแมวของคนที่เล่นรอบนี้ (เผื่อเขาออกไปกลางเกม)
     game: null,
@@ -193,7 +198,8 @@ export function command(room, id, msg, now) {
 
   switch (msg.type) {
     case 'act':
-      act(room, id, msg);
+      if (!inGame(room)) throw new RuleError('เกมยังไม่เริ่ม');
+      rulesOf(room).act(room, id, msg, now);
       break;
     case 'emote':
       if (!Number.isInteger(msg.e) || !EMOTES[msg.e]) return;
@@ -225,9 +231,10 @@ export function command(room, id, msg, now) {
       hostOnly();
       betweenGames();
       const ready = room.members.filter((m) => m.online);
-      if (ready.length < MIN_PLAYERS) throw new RuleError('ต้องมีอย่างน้อย 2 คน ชวนเพื่อนหรือเพิ่มบอทก่อนนะ');
-      const extras = EXTRAS.filter((t) => room.settings[t]);
-      const game = new Game(ready.map((m) => m.id), { length: room.settings.length, extras });
+      const { min, max, create } = rulesOf(room);
+      if (ready.length < min) throw new RuleError(`ต้องมีอย่างน้อย ${min} คน ชวนเพื่อนหรือเพิ่มบอทก่อนนะ`);
+      if (ready.length > max) throw new RuleError(`เกมนี้เล่นได้ไม่เกิน ${max} คน`);
+      const game = create(ready.map((m) => m.id), room.settings);
       if (room.game) game.stamp = room.game.stamp + 1; // การกดที่ค้างมาจากเกมเก่าต้องไม่มีผลกับเกมใหม่
       room.game = game;
       room.roster = Object.fromEntries(
@@ -235,8 +242,22 @@ export function command(room, id, msg, now) {
       );
       room.clock.stamp = 0;
       room.bots = { stamp: 0, plan: [], memo: {}, played: {} };
+      for (const m of room.members) delete m.want;
       break;
     }
+    case 'pick': // หัวห้องเลือกเกม ถ้าเพิ่งเล่นจบรอบหนึ่ง ทุกคนกลับไปห้องรอ
+      hostOnly();
+      betweenGames();
+      if (!isGame(msg.game)) return;
+      room.kind = msg.game;
+      room.game = null;
+      break;
+    case 'want': // บอกหัวห้องว่าอยากเล่นเกมไหน กดซ้ำ = ยกเลิก
+      betweenGames();
+      if (!isGame(msg.game)) return;
+      if (me.want === msg.game) delete me.want;
+      else me.want = msg.game;
+      break;
     case 'lobby': // force = รีเกม ทิ้งเกมที่เล่นค้างอยู่ แล้วไปรอคนครบในห้องรอก่อน
       hostOnly();
       if (!msg.force) betweenGames();
@@ -249,9 +270,8 @@ export function command(room, id, msg, now) {
     case 'settings':
       hostOnly();
       betweenGames();
-      if (Object.hasOwn(LENGTHS, msg.length)) room.settings.length = msg.length;
       if (TURN_SECS.includes(msg.turnSecs)) room.settings.turnSecs = msg.turnSecs;
-      for (const t of EXTRAS) if (typeof msg[t] === 'boolean') room.settings[t] = msg[t];
+      for (const [k, { ok }] of Object.entries(OPTIONS)) if (Object.hasOwn(msg, k) && ok(msg[k])) room.settings[k] = msg[k];
       break;
     case 'bot': {
       hostOnly();
@@ -273,36 +293,6 @@ export function command(room, id, msg, now) {
   settle(room, now);
 }
 
-function act(room, id, msg) {
-  const { game } = room;
-  if (!inGame(room)) throw new RuleError('เกมยังไม่เริ่ม');
-  // แมวเปียกกดได้ทุกจังหวะ มีผลตอนเปลี่ยนตา จึงไม่ต้องเช็กว่าเกมเดินไปถึงไหน
-  if (msg.a === 'prank') return game.prank(id, msg.target ?? null);
-  // กดสองครั้งติดกัน หรือกดพร้อมเพื่อน: สิ่งที่เห็นบนจอเก่าไปแล้ว ไม่ควรมีผล
-  if (msg.stamp !== game.stamp) {
-    throw new RuleError(msg.a === 'nope' ? 'ช้าไปนิด มีคนกดไปก่อนแล้ว' : 'เกมเดินไปแล้ว ลองดูใหม่อีกที');
-  }
-  switch (msg.a) {
-    case 'draw':
-      return game.draw(id);
-    case 'play':
-      if (msg.card === 'dryer' && !msg.set && (msg.n ?? 1) === 1 && !memberOf(room, msg.target)?.online) throw new RuleError('เพื่อนคนนี้ไม่ได้อยู่หน้าจอ');
-      return game.play(id, msg);
-    case 'nope':
-      return game.nope(id);
-    case 'give':
-      return game.give(id, msg.card);
-    case 'hide':
-      return game.hide(id, msg.pos);
-    case 'rob':
-      return game.rob(id, msg.i);
-    case 'arrange':
-      return game.arrange(id, msg.order);
-    default:
-      throw new RuleError('ไม่รู้จักคำสั่งนี้');
-  }
-}
-
 /** เวลาที่ห้องนี้ต้องเดินต่อเอง (null = ไม่มีอะไรต้องรอ) */
 export function wakeAt(room) {
   if (!inGame(room)) return null;
@@ -317,7 +307,7 @@ export function step(room, now) {
   if (due) {
     bots.plan = bots.plan.filter((p) => p !== due);
     try {
-      runBot(room, due);
+      rulesOf(room).runBot(room, due, now);
     } catch (err) {
       if (!(err instanceof RuleError)) throw err;
       // บอทเลือกพลาด: ปล่อยให้หมดเวลาแล้วเกมเดินต่อเอง
@@ -329,26 +319,13 @@ export function step(room, now) {
   return true;
 }
 
-function runBot(room, { id, nope, prank }) {
-  const { game, bots } = room;
-  if (nope) return game.nope(id);
-  if (prank) return game.prank(id, prankTarget(game.view(id), secureRandom));
-  if (game.actor() !== id) return;
-  const wet = game.out.filter((p) => memberOf(room, p)?.online); // คนที่เป่าขนให้กลับมาได้
-  const mv = decide({ ...game.view(id), wet }, id, bots.memo[id], bots.played[id] ?? 0, secureRandom);
-  bots.played[id] = mv.a === 'play' ? (bots.played[id] ?? 0) + 1 : 0;
-  act(room, id, { ...mv, stamp: game.stamp });
-}
-
 /** หลังเกมเปลี่ยน: เก็บเหตุการณ์ ตั้งเวลาใหม่ และวางแผนให้บอท */
 function settle(room, now) {
   const { game, clock, bots } = room;
   if (!game) return;
   for (const ev of game.drainEvents()) {
     room.events.push(ev);
-    if ((ev.t === 'peek' || ev.t === 'arrange') && room.roster[ev.by]?.bot) {
-      bots.memo[ev.by] = { rev: game.deckRev, top: ev.only[ev.by].cards[0] };
-    }
+    rulesOf(room).note?.(room, ev, now);
     if (ev.t === 'win') {
       const champ = memberOf(room, ev.by);
       if (champ) champ.wins++;
@@ -361,31 +338,14 @@ function settle(room, now) {
   }
   if (clock.stamp !== game.stamp) {
     const actor = memberOf(room, game.actor());
-    let total = SHOW_MS[game.show?.kind] ?? PHASE_MS[game.phase] ?? room.settings.turnSecs * SEC;
+    let total = rulesOf(room).phaseMs(game) ?? room.settings.turnSecs * SEC;
     if (actor && !actor.bot && !actor.online) total = Math.min(total, OFFLINE_ACTOR_MS);
     Object.assign(clock, { stamp: game.stamp, total, deadline: now + total });
   }
   if (bots.stamp !== game.stamp) {
     bots.stamp = game.stamp;
-    bots.plan = planBots(room, now);
+    bots.plan = rulesOf(room).plan(room, (min, spread) => now + min + secureRandom() * spread);
   }
-}
-
-function planBots(room, now) {
-  const { game, roster } = room;
-  const wait = (min, spread) => now + min + secureRandom() * spread;
-  if (game.phase === 'pending') {
-    return game.alive
-      .filter((id) => roster[id]?.bot && wantsNope(game.view(id), id, secureRandom))
-      .map((id) => ({ id, nope: true, at: wait(1000, 1800) }));
-  }
-  const actor = game.actor();
-  const plan = actor && roster[actor]?.bot ? [{ id: actor, at: wait(1100, 1100) }] : [];
-  if (game.phase === 'play') {
-    const wet = game.out.filter((id) => roster[id]?.bot && game.prankState(id) === 'ready');
-    for (const id of wet) if (secureRandom() < BOT_PRANK) plan.push({ id, prank: true, at: wait(300, 700) });
-  }
-  return plan;
 }
 
 /**
@@ -401,9 +361,10 @@ export function viewFor(room, id, now, heard = 0, seen = null) {
     you: id,
     code: room.code,
     host: room.hostId,
+    kind: room.kind,
     settings: room.settings,
     members: room.members.map((m) => ({
-      id: m.id, name: m.name, avatar: m.avatar, bot: m.bot, online: m.online, wins: m.wins,
+      id: m.id, name: m.name, avatar: m.avatar, bot: m.bot, online: m.online, wins: m.wins, want: m.want,
     })),
     roster: game ? room.roster : {},
     game: game && game.view(id),

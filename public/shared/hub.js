@@ -1,7 +1,7 @@
 // Hub เชื่อมผู้เล่นที่ต่ออยู่กับห้องที่เก็บไว้ใน store
 // บน Vercel อาจมีหลาย Hub (หลายเครื่อง) ดูแลห้องเดียวกัน ทุกการแก้ไขจึงบันทึกแบบเช็กเวอร์ชัน
 // ถ้าเครื่องอื่นแก้ไปก่อน จะได้ข้อมูลล่าสุดกลับมาแล้วลองใหม่
-import { RuleError } from './engine.js';
+import { RuleError } from './common.js';
 import { command, createRoom, disconnect, hydrate, idleFor, join, step, touch, viewFor, wakeAt } from './room.js';
 
 const HEARTBEAT = 30_000;
@@ -75,7 +75,7 @@ export class Hub {
     conn.sid = globalThis.crypto.randomUUID();
     conn.heard = 0;
     conn.seen = null;
-    const code = msg.type === 'create' ? await this.create() : String(msg.code ?? '');
+    const code = msg.type === 'create' ? await this.create(msg.game) : String(msg.code ?? '');
     let live;
     do live = await this.open(code);
     while (live.closed); // ห้องเพิ่งถูกปิดไประหว่างรอ เปิดใหม่
@@ -101,11 +101,11 @@ export class Hub {
     if (conn.closed) await this.leave(conn);
   }
 
-  async create() {
+  async create(kind) {
     for (let i = 0; i < 20; i++) {
       const n = globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
       const code = String(10000 + (n % 90000));
-      const room = { ...createRoom(code), v: 1 };
+      const room = { ...createRoom(code, kind), v: 1 };
       if ((await this.store.save(code, 0, 1, JSON.stringify(room))).ok) return code;
     }
     throw new Error('no free room code');

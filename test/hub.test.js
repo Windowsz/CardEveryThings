@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
-import { EXTRAS } from '../public/shared/cards.js';
+import { EXTRAS } from '../public/games/maew/cards.js';
 import { Hub, MemoryStore } from '../public/shared/hub.js';
 import { command, createRoom, disconnect, join, REST_MS } from '../public/shared/room.js';
 
