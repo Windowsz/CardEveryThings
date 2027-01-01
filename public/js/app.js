@@ -919,7 +919,7 @@ let lastFocus = null;
 function openSheet(html, opts = {}) {
   if (!sheet) lastFocus = document.activeElement?.dataset?.k;
   sheet = opts;
-  $('#sheet').innerHTML = `<div class="backdrop" data-do="close"></div><div class="sheet" role="dialog" aria-modal="true" tabindex="-1">${closeX('close')}${html}</div>`;
+  $('#sheet').innerHTML = `<div class="backdrop" data-do="close"></div><div class="sheet ${opts.chat ? 'chat' : ''}" role="dialog" aria-modal="true" tabindex="-1">${closeX('close')}${html}</div>`;
   $('#fx .flash')?.remove();
   $('#sheet .sheet').focus();
 }
@@ -1368,12 +1368,25 @@ document.addEventListener('keydown', (e) => {
 // คีย์บอร์ดมือถือเด้งขึ้นมา: ยกหน้าต่างซ้อนขึ้นให้พ้น ช่องพิมพ์จะได้ไม่โดนบัง
 const view = globalThis.visualViewport;
 const lift = () => {
-  const kb = view.scale > 1.05 ? 0 : Math.max(0, Math.round(innerHeight - view.height - view.offsetTop)); // ซูมจออยู่ไม่นับ
-  document.documentElement.style.setProperty('--kb', `${kb}px`);
-  document.body.classList.toggle('typing', kb > 120); // กำลังพิมพ์: ซ่อนข้อความด่วน เหลือที่ให้อ่านแชท
+  const zoomed = view.scale > 1.05; // ซูมจออยู่ไม่นับ
+  const hidden = zoomed ? 0 : Math.max(0, Math.round(innerHeight - view.height)); // แป้นพิมพ์บังไปเท่าไหร่
+  const root = document.documentElement.style;
+  // เบราว์เซอร์อาจเลื่อนจอตามช่องพิมพ์ด้วย ส่วนที่เลื่อนไปแล้วไม่ต้องยกซ้ำ
+  root.setProperty('--kb', `${Math.max(0, hidden - Math.round(view.offsetTop))}px`);
+  if (hidden) root.setProperty('--seen', `${Math.round(view.height)}px`);
+  else root.removeProperty('--seen');
+  // บางเครื่องหดทั้งหน้าแทนที่จะบัง เลยดูว่าแตะช่องพิมพ์อยู่แล้วจอเตี้ยลงหรือเปล่าด้วย
+  const squeezed = document.activeElement?.id === 'chatbox' && matchMedia('(pointer: coarse)').matches && innerHeight < 480;
+  const typing = hidden > 120 || squeezed; // กำลังพิมพ์: ซ่อนข้อความด่วน เหลือที่ให้อ่านแชท
+  if (document.body.classList.toggle('typing', typing) && $('#talk')) $('#talk').scrollTop = $('#talk').scrollHeight;
 };
 view?.addEventListener('resize', lift);
 view?.addEventListener('scroll', lift);
+if (view) {
+  document.addEventListener('focusin', (e) => e.target.id === 'chatbox' && lift());
+  // รอให้นิ้วที่แตะปุ่มอยู่กดติดก่อน ถ้าขยับหน้าต่างทันที ปุ่มจะหนีนิ้ว
+  document.addEventListener('focusout', () => setTimeout(lift, 300));
+}
 
 // ---------- เริ่ม ----------
 
