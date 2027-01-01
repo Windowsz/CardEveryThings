@@ -372,9 +372,10 @@ input::placeholder { color: #767a8c; }
 .prop.box { animation: fade 2.9s both, shake .09s .75s 13 alternate; }
 .mini { position: absolute; left: 0; top: 0; width: 26px; height: 36px; border: 2.5px solid var(--ink); border-radius: 6px; background: radial-gradient(circle, #fff 0 6px, var(--red) 6.5px); }
 @keyframes shake { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
-.bubble { position: absolute; padding: 3px 13px; border: 2.5px solid var(--ink); border-radius: 14px; background: #fff; font: 400 20px/1.35 var(--shown); white-space: nowrap; animation: pop 2.4s both; }
-.said { max-width: min(230px, 62vw); padding: 5px 12px; font: 600 15px/1.35 Anuphan, 'Noto Sans Thai', sans-serif; white-space: normal; overflow-wrap: anywhere; animation-duration: 4.2s; }
-@keyframes pop { 0% { transform: scale(.3); opacity: 0; } 8% { transform: scale(1.12); opacity: 1; } 14%, 88% { transform: none; opacity: 1; } 100% { opacity: 0; } }
+.bubble { position: absolute; padding: 3px 13px; border: 2.5px solid var(--ink); border-radius: 14px; background: #fff; font: 400 20px/1.35 var(--shown); white-space: nowrap; animation: pop .34s both, leave .28s calc(var(--ms) - .28s) forwards; }
+.said { max-width: min(230px, 62vw); padding: 5px 12px; font: 600 15px/1.35 Anuphan, 'Noto Sans Thai', sans-serif; white-space: normal; overflow-wrap: anywhere; }
+@keyframes pop { 0% { transform: scale(.3); opacity: 0; } 57% { transform: scale(1.12); opacity: 1; } 100% { transform: none; opacity: 1; } }
+@keyframes leave { to { opacity: 0; } }
 
 .splash { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; background: var(--soap); animation: fade 3.1s both; }
 @keyframes fade { 0% { opacity: 0; } 5%, 92% { opacity: 1; } 100% { opacity: 0; } }

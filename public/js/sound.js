@@ -62,9 +62,12 @@ export function play(name) {
   start(all[Math.floor(Math.random() * all.length)]);
 }
 
-/** พูดข้อความด่วน แมวแต่ละตัวได้เสียงเดิมของตัวเองเสมอ */
+/** พูดข้อความด่วน แมวแต่ละตัวได้เสียงเดิมของตัวเองเสมอ คืนค่าว่าพูดนานกี่วินาที */
 export function say(i, who) {
   const n = [...who].reduce((sum, c) => sum + c.charCodeAt(0), 0);
   // ขยับสูงต่ำแค่นิดเดียว เร่งมากกว่านี้จะฟังไม่รู้เรื่อง
-  start(`${VOICES[n % VOICES.length]}-${WORDS[i]}`, 0.94 + (Math.floor(n / VOICES.length) % 4) * 0.04);
+  const file = `${VOICES[n % VOICES.length]}-${WORDS[i]}`;
+  const rate = 0.94 + (Math.floor(n / VOICES.length) % 4) * 0.04;
+  start(file, rate);
+  return clips[file] ? clips[file].duration / rate : 0;
 }

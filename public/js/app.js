@@ -398,8 +398,8 @@ function react(ev) {
   };
   switch (ev.t) {
     case 'emote':
-      sfx.say(ev.e, ev.by);
-      return bubble(ev.by, EMOTES[ev.e]);
+      // ฟองคำพูดอยู่จนพูดจบ คำที่ลากเสียงยาวจะได้ไม่หายไปก่อน
+      return bubble(ev.by, EMOTES[ev.e], '', Math.max(2400, sfx.say(ev.e, ev.by) * 1000 + 300));
     case 'waiting':
       return toast(`${ev.name} เข้ามารอเล่นรอบหน้า`);
     case 'ask':
@@ -1123,10 +1123,10 @@ function parcelFx(_, ring) {
   for (const ms of [200, 2200]) setTimeout(() => sfx.play('draw'), ms);
 }
 
-function bubble(id, text, cls = '') {
+function bubble(id, text, cls = '', ms = cls ? 4200 : 2400) {
   const spot = document.querySelector(`[data-id="${id}"]`)?.getBoundingClientRect();
   if (!spot) return;
-  const node = fx(`<div class="bubble ${cls}">${esc(text)}</div>`, cls ? 4200 : 2400);
+  const node = fx(`<div class="bubble ${cls}" style="--ms:${ms}ms">${esc(text)}</div>`, ms);
   const x = Math.min(innerWidth - node.offsetWidth - 8, Math.max(8, spot.left + spot.width / 2 - node.offsetWidth / 2));
   node.style.left = `${x}px`;
   // ข้อความยาวของแมวแถวล่างให้ลอยขึ้น ไม่ให้ล้นจอ
