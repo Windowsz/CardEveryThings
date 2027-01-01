@@ -20,11 +20,14 @@ const FACE = {
   wait: `${eye(74, 92, 17, 4, -7)}${eye(126, 92, 17, -4, -7)}`,
   // สงสัย หรี่ตาข้างเดียว
   hmm: `${eye(74, 92, 16, -6, 2)}${eye(126, 92, 16, -6, 2)}<path d="M54 70L92 76" stroke="${INK}" stroke-width="9" stroke-linecap="round"/><path d="M110 64Q128 52 146 62" ${line} fill="none"/>`,
+  // ตาเหล่มองหางตัวเอง
+  chase: `${eye(74, 90, 17, 6, 7)}${eye(126, 90, 17, -6, 7)}<path d="M52 62Q70 50 88 60M112 60Q130 50 148 62" stroke="${INK}" stroke-width="8" stroke-linecap="round" fill="none"/>`,
   // หลับตาดม
   sniff: '<path d="M58 92q16 -14 32 0M110 92q16 -14 32 0" stroke="#1b2340" stroke-width="7" stroke-linecap="round" fill="none"/>',
 };
 const MUZZLE = {
   mad: `<path d="M68 138Q100 126 132 138Q134 164 100 166Q66 164 68 138Z" fill="#8f2637" ${line}/><path d="${teeth(71, 137, 58, 5)}" fill="#fff" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>`,
+  chase: `<path d="M64 136Q100 124 136 136Q138 166 100 170Q62 166 64 136Z" fill="#8f2637" ${line}/><path d="${teeth(68, 135, 64, 5)}" fill="#fff" stroke="${INK}" stroke-width="3.5" stroke-linejoin="round"/>`,
   wait: `<path d="M84 150Q100 160 116 150" ${thin}/>`,
   hmm: `<path d="M80 154Q98 146 120 150" ${thin}/>`,
   sniff: `<path d="M86 152Q100 158 114 152" ${thin}/>`,
@@ -69,9 +72,10 @@ const PACK = [
 const scene = {
   // ขนมอยู่บนหัว ห้ามขยับจนกว่าจะสั่ง
   skip: () => at(132, 152, 0.7, `${dog('wait')}<g transform="translate(100 20) scale(.74)">${THING.y}</g>`),
-  // วิ่งไล่งับหางตัวเอง
-  turn: () => `<path d="M178 158C196 104 150 76 116 92" stroke="${INK}" stroke-width="44" fill="none" stroke-linecap="round"/><path d="M178 158C196 104 150 76 116 92" stroke="${BROWN.fur}" stroke-width="34" fill="none" stroke-linecap="round"/>
-    <path d="M118 92C96 102 92 122 100 140" stroke="${INK}" stroke-width="23" fill="none" stroke-linecap="round"/><path d="M118 92C96 102 92 122 100 140" stroke="${BROWN.fur}" stroke-width="13" fill="none" stroke-linecap="round"/>${at(140, 164, 0.5, dog('mad'), 8)}`,
+  // หันกลับมาอ้าปาก กำลังจะงับหางตัวเอง
+  turn: () => `<path d="M196 84C226 110 226 214 176 214H136C118 176 140 84 196 84Z" fill="${BROWN.fur}" ${line}/>${at(132, 96, 0.64, dog('chase'), -8)}
+    <path d="M214 204C170 212 140 202 132 178C126 162 118 154 104 152C90 150 78 142 70 130C62 144 66 164 84 172C98 178 100 182 104 192C110 210 130 222 214 224Z" fill="${BROWN.fur}" ${line}/><path d="M70 130C62 144 66 164 84 172C88 166 90 158 92 149C82 145 75 138 70 130Z" fill="#fff" ${line}/>
+    <path d="M60 128l-9 -8M55 143l-11 -2" stroke="#fff" stroke-width="6" stroke-linecap="round"/>`,
   // คาบการ์ดไว้ในปาก
   two: () => `${at(134, 132, 0.68, dog('hmm'))}<g ${line}><rect x="92" y="150" width="44" height="62" rx="7" fill="#fff" transform="rotate(-16 114 181)"/><rect x="134" y="150" width="44" height="62" rx="7" fill="#fff" transform="rotate(14 156 181)"/></g>`,
   // จมูกดมกลิ่น 4 สี

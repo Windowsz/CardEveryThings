@@ -36,9 +36,9 @@ function needHtml({ top, suit, owed }) {
 function pilesHtml() {
   const g = S.game;
   const canDraw = mine(g) && !g.drew;
-  return `<div class="pile"><button type="button" class="deck" data-do="draw" data-k="deck" ${canDraw ? '' : 'disabled'} aria-label="กองจั่ว ${g.deck} ใบ"><svg aria-hidden="true"><use href="#dog-paw"/></svg></button></div>
+  return `<div class="pile"><button type="button" class="deck" data-do="draw" data-k="deck" ${canDraw ? '' : 'disabled'} aria-label="กองจั่ว ${g.deck} ใบ"><svg aria-hidden="true"><use href="#dog-paw"/></svg><span class="card-name">จั่ว</span></button></div>
     ${needHtml(g)}
-    <div class="pile" aria-label="กองทิ้ง ใบบนสุด ${cardName(g.top)}">${card(g.top, { cls: ui.land ? 'top' : '' })}</div>`;
+    <div class="pile" aria-label="กองทิ้ง ใบบนสุด ${cardName(g.top)}"><small>ใบล่าสุด</small>${card(g.top, { cls: ui.land ? 'top' : '' })}</div>`;
 }
 
 const suitRow = (action, arg) => SUIT_KEYS.map((s) =>
@@ -89,6 +89,8 @@ const fromDeck = (id, n) => {
   const deck = middle($('#piles .deck'));
   for (let k = 0; k < Math.min(n, 6); k++) fly(deck, seatAt(id), k * 110, 480);
 };
+/** ฟองคำพูดทับป้ายชื่อแทน ไม่บังหน้าแมว */
+const shout = (id, text, cls = '', ms = 2000) => bubble(id, text, cls, ms, 0.7);
 /** ป้ายหมาดุโผล่มากลางโต๊ะแวบเดียว */
 function sign(title, text) {
   const { left, top, width, height } = $('.center').getBoundingClientRect();
@@ -125,12 +127,12 @@ function react(ev, { by, mine: me_, say }) {
       break;
     case 'skip':
       say(`${sp(ev.to).trim()}โดนสั่งให้คอย อดเล่น 1 ตา`);
-      bubble(ev.to, 'คอย!');
+      shout(ev.to, 'คอย!');
       if (ev.to === S.you) toast(`${by}สั่งให้คุณคอย อดเล่นตานี้`);
       break;
     case 'hit':
       say(`${sp(ev.to).trim()}โดน +${ev.n} อดเล่น 1 ตา`);
-      bubble(ev.to, `+${ev.n}`);
+      shout(ev.to, `+${ev.n}`);
       fromDeck(ev.to, ev.n);
       sfx.play('nope');
       if (ev.to === S.you) {
@@ -140,7 +142,7 @@ function react(ev, { by, mine: me_, say }) {
       break;
     case 'bark':
       say(`${by}เห่า โฮ่ง! เหลือใบเดียว`);
-      bubble(ev.by, 'โฮ่ง!', 'woof', Math.max(1800, sfx.say('bark', ev.by) * 1000 + 300));
+      shout(ev.by, 'โฮ่ง!', 'woof', Math.max(1800, sfx.say('bark', ev.by) * 1000 + 300));
       break;
     case 'caught':
       say(`${by}จับได้ว่า${sp(ev.to)}ลืมเห่า จั่วเพิ่ม ${ev.n} ใบ`);

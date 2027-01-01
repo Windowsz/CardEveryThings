@@ -141,12 +141,15 @@ export function fly(from, to, delay, ms = 620) {
   ], { duration: ms, delay, easing: 'ease-in-out', fill: 'both' });
 }
 
-export function bubble(id, text, cls = '', ms = cls ? 4200 : 2400) {
+/** at = วางต่ำลงมาแค่ไหนของที่นั่ง 0 คือหัวแมว 1 คือใต้ชื่อ */
+export function bubble(id, text, cls = '', ms = cls ? 4200 : 2400, at = 0.42) {
   const spot = document.querySelector(`[data-id="${id}"]`)?.getBoundingClientRect();
   if (!spot) return;
   const node = fx(`<div class="bubble ${cls}" style="--ms:${ms}ms">${esc(text)}</div>`, ms);
   const x = Math.min(innerWidth - node.offsetWidth - 8, Math.max(8, spot.left + spot.width / 2 - node.offsetWidth / 2));
   node.style.left = `${x}px`;
-  // ข้อความยาวของแมวแถวล่างให้ลอยขึ้น ไม่ให้ล้นจอ
-  node.style.top = `${Math.min(spot.top + spot.height * 0.42, innerHeight - node.offsetHeight - 12)}px`;
+  // แมวแถวล่างสุดไม่มีที่ข้างใต้: ฟองที่ตั้งใจหลบหน้าให้ไปอยู่เหนือหัวแทน นอกนั้นลอยขึ้นแค่พอไม่ล้นจอ
+  const top = spot.top + spot.height * at;
+  const low = innerHeight - node.offsetHeight - 12;
+  node.style.top = `${top <= low ? top : at > 0.5 ? spot.top - node.offsetHeight : low}px`;
 }

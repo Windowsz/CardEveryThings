@@ -7,13 +7,18 @@ body[data-game=dog] {
 [data-game=dog] #water { background: repeating-linear-gradient(90deg, var(--red) 0 46px, #fff 46px 92px) 0 0 / 100% 16px no-repeat, linear-gradient(var(--ink), var(--ink)) 0 16px / 100% 3px no-repeat, var(--water); border-top: 3px solid var(--ink); }
 
 [data-game=dog] :is(.deck, .facedown) { background: #1f7a68 radial-gradient(circle at 50% 50%, #2f9f86 0 56%, transparent 57%) center / 100% auto; }
-[data-game=dog] .deck svg { width: 52%; aspect-ratio: 1; }
+/* ป้ายบอกว่ากองไหนคือกองไหน */
+[data-game=dog] .deck { place-items: start center; }
+[data-game=dog] .deck svg { width: 52%; aspect-ratio: 1; margin-top: 15%; }
+[data-game=dog] .deck .card-name { border-radius: 0 0 calc(var(--w) * .12) calc(var(--w) * .12); color: var(--ink); }
+.pile { position: relative; }
+.pile small { position: absolute; top: -20px; left: 50%; transform: translateX(-50%); font-size: 12.5px; line-height: 17px; font-weight: 700; white-space: nowrap; }
 [data-game=dog] .mini { background: radial-gradient(circle, #2f9f86 0 6px, #1f7a68 6.5px); }
 .thing { display: block; aspect-ratio: 1; overflow: visible; }
 
 /* ต้องวางสีอะไร เลขอะไร */
 .need { width: 33cqw; text-align: center; font-size: clamp(12px, 6.6cqw, 16px); line-height: 1.25; font-weight: 700; }
-@container (max-width: 170px) { [data-game=dog] .need { font-size: 11px; } [data-game=dog] .piles:has(.champ) + .feed { display: none; } }
+@container (max-width: 170px) { [data-game=dog] .need { font-size: 11px; } [data-game=dog] .piles:has(.champ) + .feed, .pile small { display: none; } }
 .need i { display: grid; place-items: center; width: min(19cqw, 30cqh, 62px); aspect-ratio: 1; margin: 0 auto 3px; border: 2.5px solid var(--ink); border-radius: 50%; background: var(--c); }
 .need .thing { width: 72%; }
 .need span { display: block; white-space: nowrap; }
@@ -40,7 +45,7 @@ body[data-game=dog] {
 .cards .card.on { z-index: 1; filter: none; }
 
 [data-game=dog] .cat.last .n { background: var(--red); color: #fff; }
-.bubble.woof { background: var(--soap); font: 400 27px/1.3 var(--shown); max-width: none; }
+.bubble.woof { background: var(--soap); font: 400 23px/1.25 var(--shown); max-width: none; }
 /* โดนจับได้: ป้ายหมาดุบังกลางโต๊ะพอดีกรอบ ไม่ล้นไปทับแมว */
 .sign { position: absolute; display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; gap: 6px; padding: 8px 8px 7px; border: 3px solid var(--ink); border-radius: 18px; background: #fff; box-shadow: inset 0 0 0 5px var(--red); text-align: center; animation: fade 1.7s both; }
 body:has(.champ) .sign { display: none; } /* ไม่บังคนชนะ */

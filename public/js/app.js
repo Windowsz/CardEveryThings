@@ -510,7 +510,10 @@ function render() {
   $('.center').classList.toggle('away', table().away(S.game));
   patch($('#shout'), shoutHtml());
   patch($('#panel'), S.game.phase === 'over' ? overHtml() : table().panel());
+  // วาดไพ่ในมือใหม่แล้วแถวต้องอยู่ตรงที่ปัดไว้ ไม่เด้งกลับไปใบแรก
+  const at = $('#hand .cards')?.scrollLeft;
   patch($('#hand'), table().hand());
+  if (at) $('#hand .cards')?.scrollTo({ left: at, behavior: 'instant' });
   renderTimer();
 }
 
