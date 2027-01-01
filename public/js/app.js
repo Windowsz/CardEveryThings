@@ -1,5 +1,6 @@
 import { CARDS, EMOTES, EXTRAS, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS, typesWith } from '../shared/cards.js';
 import { cleanLook, parseLook, PART_KEYS, PARTS, randomLook } from '../shared/looks.js';
+import { REST_MS } from '../shared/room.js';
 import { CARD_COLOR, cardArt, catFace, goofyFace, hero, LOOK_ART, sprite } from './art.js';
 import { LocalNet, OnlineNet } from './net.js';
 import { NEWS, unseen } from './news.js';
@@ -59,8 +60,6 @@ const nameOf = (id) => (id === S.you ? 'คุณ' : who(id).name);
 // ใช้เป็นประธานของประโยค: "คุณจั่ว" เขียนติดกัน แต่ "มิ้น จั่ว" ต้องเว้นวรรค
 const subject = (id) => (id === S.you ? 'คุณ' : `${nameOf(id)} `);
 const cardName = (t) => CARDS[t].name;
-// ในประโยคเรียกว่า "ขัน" ส่วนชื่อบนหน้าการ์ดคือ "อาบน้ำ!"
-const itemName = (t) => (t === 'bath' ? 'ขัน' : cardName(t));
 /** ตอนนี้เกมรอใครกดอยู่ */
 const hiderOf = (g) => g.hider ?? g.turn; // คนที่กำลังซ่อนขัน ปกติคือเจ้าของเทิร์น แต่อาจเป็นคนที่โดนเลเซอร์หรือได้ขันจากเพื่อน
 const waitingFor = (g) => (g?.phase === 'favor' ? g.favor.target : g?.phase === 'hide' ? hiderOf(g) : g?.phase === 'over' ? null : g?.turn);
@@ -144,7 +143,7 @@ function homeHtml() {
   return `<div class="home">
     <div class="poster">
       <h1>แมวไม่<br>อาบน้ำ</h1>
-      <p>เกมการ์ดลุ้นจั่ว ใครเจอขันน้ำโดนจับอาบน้ำ${SOLO ? '' : ' เล่นออนไลน์พร้อมกันได้ 15 คน'}</p>
+      <p>เกมการ์ดลุ้นจั่ว ใครเจอขันโดนจับอาบน้ำ${SOLO ? '' : ' เล่นออนไลน์พร้อมกันได้ 15 คน'}</p>
       ${hero()}
     </div>
     <div class="entry">
@@ -249,11 +248,16 @@ function handle(msg) {
       }
       return;
     case 'state':
+      rested = false;
       return update(msg);
+    case 'rest':
+      rested = true;
+      return openSheet(restHtml(), { rest: true, onClose: () => net?.back?.() });
     case 'error':
       if (busy || msg.code === 'no-room' || msg.code === 'setup') {
         if (msg.code === 'no-room') setUrl(location.pathname);
-        goHome(msg.code === 'setup' ? '' : msg.msg);
+        goHome(msg.code === 'setup' ? '' : rested ? 'ห้องพักนานเกินไปเลยปิดแล้ว สร้างห้องใหม่ได้เลย' : msg.msg);
+        rested = false;
         if (msg.code === 'setup') openSheet(setupHtml());
         return;
       }
@@ -268,6 +272,16 @@ function handle(msg) {
       return goHome('คุณเปิดห้องนี้ในอีกแท็บแล้ว');
   }
 }
+
+// ---------- ห้องพักเอง ----------
+
+let rested = false; // ห้องเพิ่งพักไป ยังไม่ได้กลับเข้าห้อง
+const restHtml = () => `<h2>ห้องพักอยู่</h2><p>ไม่มีใครทำอะไรมา ${REST_MS / 60_000} นาทีแล้ว แตะกลับเข้าห้องเดิมได้เลย ถ้าเกิน 3 ชั่วโมงห้องจะปิด</p>
+  ${btn('close', 'กลับเข้าห้อง', { cls: 'main' })}`;
+// สลับกลับมาดูหน้านี้ = กลับมาแล้ว ไม่ต้องให้กดอีก
+document.addEventListener('visibilitychange', () => {
+  if (sheet?.rest && document.visibilityState === 'visible') closeSheet();
+});
 
 let spyAt = 0; // เคยเปิดหน้าส่องการ์ดครั้งไหนให้ดูไปแล้ว
 let arranging;
@@ -430,7 +444,7 @@ function react(ev) {
       else if (ev.to === S.you) toast(`${by}สลับการ์ดทั้งมือกับคุณแล้ว`);
       break;
     case 'prank':
-      say(ev.to ? `${by}สะบัดน้ำใส่${sp(ev.to)}ทำ${itemName(ev.card)}หล่น` : `${by}สะบัดน้ำใส่กองจั่ว การ์ดสับใหม่หมด`);
+      say(ev.to ? `${by}สะบัดน้ำใส่${sp(ev.to)}ทำ${cardName(ev.card)}หล่น` : `${by}สะบัดน้ำใส่กองจั่ว การ์ดสับใหม่หมด`);
       prankFx(ev);
       break;
     case 'missed':
@@ -497,7 +511,7 @@ function react(ev) {
     case 'parcel':
       if (ev.card && ev.card !== 'bath' && S.game.phase !== 'splash') flash(ev.card, 'ได้จากกล่อง');
       if (ev.gave === 'bath') toast('ขันที่คุณซุกไว้ ไปอยู่กับคนอื่นแล้ว!');
-      say(ev.card ? `คุณใส่${itemName(ev.gave)}ลงกล่อง ได้${itemName(ev.card)}` : ev.n ? 'กล่องพัสดุแจกการ์ดคืนครบแล้ว' : 'กล่องพัสดุว่างเปล่า');
+      say(ev.card ? `คุณใส่${cardName(ev.gave)}ลงกล่อง ได้${cardName(ev.card)}` : ev.n ? 'กล่องพัสดุแจกการ์ดคืนครบแล้ว' : 'กล่องพัสดุว่างเปล่า');
       break;
     case 'hidden':
       say(`${by}แอบซ่อนขันไว้ในกองแล้ว`);
@@ -794,7 +808,7 @@ function panelHtml() {
     const { by, target } = g.favor;
     if (target !== S.you) return box(`รอ ${name(target)} เลือกการ์ดให้${esc(sp(by))}`);
     return ui.sel
-      ? box(`${sub(by)}อ้อนขอการ์ดคุณ`, ui.sel === 'bath' ? `ให้ขันไปเลยไหม ${name(by)} โดนแทนแน่` : `ให้${cardName(ui.sel)}ไหม`, btn('give', `ให้${itemName(ui.sel)}`, { cls: 'main' }))
+      ? box(`${sub(by)}อ้อนขอการ์ดคุณ`, ui.sel === 'bath' ? `ให้ขันไปเลยไหม ${name(by)} โดนแทนแน่` : `ให้${cardName(ui.sel)}ไหม`, btn('give', `ให้${cardName(ui.sel)}`, { cls: 'main' }))
       : box(`${sub(by)}อ้อนขอการ์ดคุณ`, 'แตะเลือกการ์ดที่จะให้ 1 ใบ');
   }
 
@@ -993,7 +1007,7 @@ function flash(type, caption) {
 
 function prankFx({ by, to, card: lost }) {
   const { avatar } = who(by);
-  const text = to ? `${subject(by)}ทำ${itemName(lost)}ของ${sp(to)}หล่น` : `${subject(by)}สะบัดน้ำใส่กองจั่ว`;
+  const text = to ? `${subject(by)}ทำ${cardName(lost)}ของ${sp(to)}หล่น` : `${subject(by)}สะบัดน้ำใส่กองจั่ว`;
   // ให้คนที่เพิ่งได้การ์ดเห็นการ์ดตัวเองก่อน และไม่ทับตอนเพื่อนเพิ่งกลับมา
   setTimeout(() => {
     if (screen !== 'game') return;

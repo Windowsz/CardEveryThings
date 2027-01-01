@@ -117,8 +117,8 @@ export const CARDS = {
   copper: { name: 'ศุภลักษณ์', cat: true, perDeck: 4 },
   konja: { name: 'โกนจา', cat: true, perDeck: 4 },
   bath: {
-    name: 'อาบน้ำ!',
-    desc: 'จั่วเจอแล้วไม่มีการ์ดหนีทัน เปียกและตกรอบทันที',
+    name: 'ขัน',
+    desc: 'จั่วเจอแล้วไม่มีการ์ดหนีทัน โดนอาบน้ำ ตกรอบทันที',
   },
 };
 
@@ -126,7 +126,7 @@ const CAT_DESC = 'แมวไทย ใช้เดี่ยวๆ ไม่ไ
 for (const c of Object.values(CARDS)) if (c.cat) c.desc = CAT_DESC;
 
 export const TYPES = Object.keys(CARDS);
-// การ์ดทุกแบบที่เล่นหรือขอกันได้ (ทุกแบบยกเว้นขันอาบน้ำ)
+// การ์ดทุกแบบที่เล่นหรือขอกันได้ (ทุกแบบยกเว้นขัน)
 export const HAND_TYPES = TYPES.filter((t) => t !== 'bath');
 export const EXTRAS = TYPES.filter((t) => CARDS[t].extra);
 /** การ์ดที่มีในเกมนี้ extras = การ์ดเสริมที่ห้องเปิดไว้ */

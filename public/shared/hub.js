@@ -2,7 +2,7 @@
 // บน Vercel อาจมีหลาย Hub (หลายเครื่อง) ดูแลห้องเดียวกัน ทุกการแก้ไขจึงบันทึกแบบเช็กเวอร์ชัน
 // ถ้าเครื่องอื่นแก้ไปก่อน จะได้ข้อมูลล่าสุดกลับมาแล้วลองใหม่
 import { RuleError } from './engine.js';
-import { command, createRoom, disconnect, hydrate, join, step, touch, viewFor, wakeAt } from './room.js';
+import { command, createRoom, disconnect, hydrate, idleFor, join, step, touch, viewFor, wakeAt } from './room.js';
 
 const HEARTBEAT = 30_000;
 const MAX_TRIES = 12;
@@ -43,8 +43,10 @@ export class MemoryStore {
 
 /** conn ต้องมี send(obj) และ close() ส่วน code/id/sid Hub เป็นคนใส่ให้ */
 export class Hub {
-  constructor(store, { onError = console.error } = {}) {
+  /** restMs = ห้องที่ไม่มีใครทำอะไรนานเท่านี้จะพัก (วางสายทุกคน) ไม่ใส่ = ไม่พัก */
+  constructor(store, { onError = console.error, restMs = Infinity } = {}) {
     this.store = store;
+    this.restMs = restMs;
     this.onError = onError;
     this.live = new Map(); // code -> { room, conns, timer, beat, queue, unwatch }
   }
@@ -163,10 +165,19 @@ export class Hub {
   }
 
   heartbeat(live) {
+    if (idleFor(live.room, Date.now()) >= this.restMs) return this.rest(live);
     const ids = [...live.conns].map((c) => c.id).filter(Boolean);
     this.mutate(live.code, (room) => {
       room.quiet = !touch(room, ids, Date.now());
     }).catch(this.onError);
+  }
+
+  /** ห้องยังอยู่ใน store กลับเข้ามาเมื่อไหร่ก็เล่นต่อได้จนกว่าจะหมดอายุ */
+  rest(live) {
+    for (const conn of [...live.conns]) {
+      conn.send({ type: 'rest' });
+      conn.close();
+    }
   }
 
   /**

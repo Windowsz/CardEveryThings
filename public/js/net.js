@@ -13,7 +13,7 @@ export class OnlineNet {
     Object.assign(this, listeners);
     this.tries = 0;
     this.wake = () => {
-      if (document.visibilityState !== 'visible' || this.done) return;
+      if (document.visibilityState !== 'visible' || this.done || this.resting) return;
       if (!this.ws && this.hello) this.dial();
       else if (Date.now() - this.heard > SILENT_LIMIT) this.lost(this.ws);
     };
@@ -62,6 +62,9 @@ export class OnlineNet {
     switch (msg.type) {
       case 'pong':
         return;
+      case 'rest':
+        this.rest();
+        break;
       case 'replaced':
         if (this.next) return; // สายใหม่ของเราเองเข้าแทน
         break;
@@ -107,6 +110,21 @@ export class OnlineNet {
     }
     if (this.joined) this.onStatus('retrying');
     this.retry = setTimeout(() => this.dial(), Math.min(400 * 2 ** (this.tries - 1), 8000));
+  }
+
+  /** ห้องพักแล้ว: วางสายและไม่ต่อใหม่เอง จนกว่าจะเรียก back() */
+  rest() {
+    this.resting = true;
+    clearTimeout(this.retry);
+    clearTimeout(this.rotate);
+    for (const ws of [this.ws, this.next]) if (ws) this.drop(ws);
+    this.ws = null;
+  }
+
+  back() {
+    if (!this.resting || this.done) return;
+    this.resting = false;
+    this.dial();
   }
 
   raw(ws, msg) {

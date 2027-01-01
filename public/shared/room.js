@@ -13,6 +13,7 @@ const RETURN_MS = 12 * SEC; // กลับมาทันตอนเป็น�
 const SEEN_TIMEOUT = 75 * SEC;
 const HOST_AWAY = 60 * SEC;
 const LOBBY_AWAY = 5 * 60 * SEC;
+export const REST_MS = 15 * 60 * SEC; // ไม่มีใครทำอะไรนานเท่านี้ ห้องพักเอง
 const CHAT_KEEP = 20; // เก็บย้อนหลังไว้ให้คนที่เพิ่งเข้ามาหรือเน็ตหลุด
 const CHAT_MAX = 100;
 const CHAT_GAP = 0.7 * SEC;
@@ -37,12 +38,15 @@ export function createRoom(code) {
     clock: { stamp: 0, deadline: 0, total: 0 },
     bots: { stamp: 0, plan: [], memo: {}, played: {} },
     events: [],
+    acted: null, // คนทำอะไรในห้องครั้งล่าสุดเมื่อไหร่
   };
 }
 
 const memberOf = (room, id) => room.members.find((m) => m.id === id);
 const humans = (room) => room.members.filter((m) => !m.bot);
 const inGame = (room) => Boolean(room.game && room.game.phase !== 'over');
+/** ไม่มีใครทำอะไรมานานแค่ไหนแล้ว ระหว่างเกมไม่นับ คนที่เปียกแล้วนั่งดูเฉยๆ ได้ */
+export const idleFor = (room, now) => (inGame(room) || !room.acted ? 0 : now - room.acted);
 
 function cleanName(raw) {
   const name = String(raw ?? '')
@@ -92,6 +96,7 @@ export function join(room, { name, avatar, token, sid, resume }, now) {
   let member = token ? room.members.find((m) => m.token === token) : null;
   // เปิดแท็บใหม่ในเครื่องเดิมขณะที่แท็บเก่ายังเล่นอยู่ = ผู้เล่นคนใหม่
   if (member?.online && !resume) member = null;
+  if (!member?.online) room.acted = now; // ไม่นับตอนเครื่องต่อสายใหม่เองทั้งที่ยังอยู่ในห้อง
   if (member) {
     Object.assign(member, { sid, online: true, seen: now });
     if (!resume && parseLook(avatar)) member.avatar = cleanLook(avatar); // แต่งแมวมาใหม่จากหน้าแรก
@@ -102,7 +107,10 @@ export function join(room, { name, avatar, token, sid, resume }, now) {
     if (inGame(room)) room.events.push({ t: 'waiting', name: member.name, only: null });
   }
   room.hostId ??= member.id;
-  if (wasEmpty) resumeClock(room, now);
+  if (wasEmpty) {
+    for (const m of humans(room)) if (!m.online) m.seen = now; // ห้องเพิ่งตื่น ให้เวลาเพื่อนกลับมานั่งที่เดิม
+    resumeClock(room, now);
+  }
   else if (room.game?.actor() === member.id) {
     room.clock.deadline = Math.max(room.clock.deadline, now + RETURN_MS);
   }
@@ -175,6 +183,7 @@ function remove(room, id) {
 export function command(room, id, msg, now) {
   const me = memberOf(room, id);
   if (!me) throw new RuleError('คุณไม่ได้อยู่ในห้องนี้แล้ว');
+  room.acted = now;
   const hostOnly = () => {
     if (room.hostId !== id) throw new RuleError('เฉพาะหัวห้องเท่านั้น');
   };
@@ -342,6 +351,7 @@ function settle(room, now) {
     }
   }
   if (game.phase === 'over') {
+    room.acted = now;
     bots.plan = [];
     return;
   }

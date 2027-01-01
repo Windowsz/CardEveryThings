@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { EXTRAS } from '../public/shared/cards.js';
 import { Hub, MemoryStore } from '../public/shared/hub.js';
-import { command, createRoom, disconnect, join } from '../public/shared/room.js';
+import { command, createRoom, disconnect, join, REST_MS } from '../public/shared/room.js';
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 }));
 afterEach(() => mock.timers.reset());
@@ -45,9 +45,9 @@ class Client {
   }
 }
 
-async function room(n, { hubs = 1 } = {}) {
+async function room(n, { hubs = 1, restMs } = {}) {
   const store = new MemoryStore();
-  const list = Array.from({ length: hubs }, () => new Hub(store, { onError: fail }));
+  const list = Array.from({ length: hubs }, () => new Hub(store, { onError: fail, restMs }));
   const clients = [];
   for (let i = 0; i < n; i++) {
     const c = new Client(list[i % hubs]);
@@ -366,4 +366,59 @@ test('ไดร์เป่าขนใช้กับเพื่อนที�
   join(r, { token: b.token, sid: 'ข', resume: true }, 4);
   command(r, a.id, { ...move, stamp: r.game.stamp }, 5);
   assert.equal(r.game.phase, 'pending');
+});
+
+test('ห้องพักเองเมื่อไม่มีใครทำอะไร ทุกเครื่องวางสายพร้อมกัน กลับมาแล้วนั่งที่เดิม', async () => {
+  const { store, hubs, clients } = await room(3, { hubs: 2, restMs: REST_MS });
+  const resting = (c) => c.inbox.some((m) => m.type === 'rest') && c.closed;
+  await pass(REST_MS - 60_000, 5000);
+  await clients[1].send({ type: 'chat', text: 'ยังอยู่นะ' }); // มีคนพิมพ์ นับเวลาใหม่ทั้งห้อง
+  assert.equal(clients[1].error, undefined);
+  await pass(REST_MS - 60_000, 5000);
+  assert.ok(!clients.some(resting));
+  await pass(120_000, 5000);
+  assert.ok(clients.every(resting));
+  for (const c of clients) await c.drop();
+  await flush();
+  assert.ok(hubs.every((h) => h.live.size === 0)); // ไม่เหลืออะไรทำงานค้างบนเซิร์ฟเวอร์
+
+  await pass(60 * 60_000, 30_000); // พักไปชั่วโมงหนึ่ง
+  const back = async (i) => {
+    const c = new Client(hubs[i % 2]);
+    await c.send({ type: 'join', code: clients[0].me.code, token: clients[i].me.token, resume: true, name: `คน${i}` });
+    assert.equal(c.me?.id, clients[i].me.id);
+    return c;
+  };
+  const first = await back(1);
+  await pass(4 * 60_000, 5000); // เพื่อนตามมาทีหลัง ที่นั่งยังอยู่ และห้องไม่พักซ้ำทันที
+  const second = await back(0);
+  await flush();
+  assert.ok(!resting(first) && !resting(second));
+  assert.equal(JSON.parse(await store.load(clients[0].me.code)).members.length, 3);
+});
+
+test('ห้องพักเอง: ต่อสายใหม่เองไม่นับว่ามีคนเล่น ระหว่างเกมไม่พัก และห้องฝึกไม่พักเลย', async () => {
+  const resting = (c) => c.inbox.some((m) => m.type === 'rest');
+  const { hubs, clients } = await room(1, { restMs: REST_MS });
+  await pass(REST_MS / 2, 5000);
+  const again = new Client(hubs[0]); // เปลี่ยนสายก่อน Vercel ตัด ทั้งที่ยังออนไลน์อยู่
+  await again.send({ type: 'join', code: clients[0].me.code, token: clients[0].me.token, resume: true });
+  await pass(REST_MS / 2 + 60_000, 5000);
+  assert.ok(resting(again));
+
+  const play = await room(2, { restMs: 20_000 });
+  await play.clients[0].send({ type: 'start' });
+  const phase = () => play.clients[0].state.game.phase;
+  for (let i = 0; i < 4000 && phase() !== 'over'; i++) {
+    await pass(1000, 1000);
+    if (phase() !== 'over') assert.ok(!play.clients.some(resting));
+  }
+  assert.equal(phase(), 'over');
+  assert.ok(!play.clients.some(resting)); // เพิ่งจบ ยังได้ดูผล
+  await pass(90_000, 5000);
+  assert.ok(play.clients.every(resting));
+
+  const practice = await room(1);
+  await pass(REST_MS * 3, 5000);
+  assert.ok(!practice.clients.some(resting));
 });

@@ -9,6 +9,7 @@ import { buildId } from '../lib/build.js';
 import { attachRealtime } from '../lib/realtime.js';
 import { findRedisUrl, RedisStore } from '../lib/redis-store.js';
 import { Hub, MemoryStore } from '../public/shared/hub.js';
+import { REST_MS } from '../public/shared/room.js';
 
 const ROOT = fileURLToPath(new URL('../public', import.meta.url));
 const TYPES = {
@@ -22,7 +23,7 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-export function startDev({ port = 3000, store } = {}) {
+export function startDev({ port = 3000, store, restMs = REST_MS } = {}) {
   const server = http.createServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://x');
     if (pathname === '/api/ws') {
@@ -42,7 +43,7 @@ export function startDev({ port = 3000, store } = {}) {
       res.writeHead(404).end('not found');
     }
   });
-  attachRealtime(server, new Hub(store));
+  attachRealtime(server, new Hub(store, { restMs }));
   return new Promise((resolve) => {
     server.listen(port, () => resolve(server));
   });
