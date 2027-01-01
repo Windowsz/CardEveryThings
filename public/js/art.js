@@ -49,7 +49,7 @@ function mouth(mood) {
   if (mood === 'smug') return `<path d="M100 137q8 14 26 4M100 137q-6 9 -16 6" ${thin}/>`;
   if (mood === 'shock') return `<ellipse cx="100" cy="148" rx="8" ry="10" fill="#a8324a" ${line}/>`;
   if (mood === 'star') return `<path d="M82 138H118C116 160 84 160 82 138Z" fill="#a8324a" ${line}/>`;
-  if (mood === 'wink') return `<path d="M94 144V152A8 8 0 0 0 110 152V144Z" fill="#f2879b" stroke="${INK}" stroke-width="3.5"/><path d="M100 136q-6 13 -20 7M100 136q6 13 20 7" ${thin}/>`;
+  if (mood === 'wink') return `<path d="M92 144V153A8 8 0 0 0 108 153V144Q102 143 100 136Q98 143 92 144Z" fill="#f2879b" stroke="${INK}" stroke-width="3.5" stroke-linejoin="round"/><path d="M100 136q-6 13 -20 7M100 136q6 13 20 7" ${thin}/>`;
   return `<path d="M100 136q-6 13 -20 7M100 136q6 13 20 7" ${thin}/>`;
 }
 
@@ -183,7 +183,7 @@ const box = (t, open = false) => `<g transform="${t}">${open
 /** แมวส้มหน้าเอ๋อ ตาเหล่คนละทาง ลิ้นห้อย */
 const goofy = (id) => `${head(id, ORANGE, 'shut')}
   <circle cx="69" cy="105" r="22" fill="#fff" ${line}/><circle cx="131" cy="105" r="17" fill="#fff" ${line}/><circle cx="78" cy="112" r="7.5" fill="${INK}"/><circle cx="125" cy="98" r="6" fill="${INK}"/>
-  <path d="M80 140Q100 154 122 138" ${thin}/><path d="M102 148V164A10 10 0 0 0 122 162V143Q112 149 102 148Z" fill="#f2879b" stroke="${INK}" stroke-width="3.5" stroke-linejoin="round"/>`;
+  <path d="M90 145V154A10 10 0 0 0 110 154V145Q100 149 90 145Z" fill="#f2879b" stroke="${INK}" stroke-width="3.5" stroke-linejoin="round"/><path d="M78 139Q100 154 122 139M100 148V153" ${thin}/>`;
 
 /** แมวขาววิ่งหน้าตื่น */
 const dash = (id) => `<path d="M52 132C30 120 22 96 34 78" stroke="${INK}" stroke-width="22" fill="none" stroke-linecap="round"/><path d="M52 132C30 120 22 96 34 78" stroke="#fff" stroke-width="12" fill="none" stroke-linecap="round"/>

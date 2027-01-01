@@ -28,7 +28,7 @@ export function unlock() {
 export const EFFECTS = { turn: 1, chat: 1, card: 3, draw: 3, nope: 1, shake: 1, splash: 1, safe: 1, win: 1 };
 
 // เสียงพูดของข้อความด่วน เรียงตาม EMOTES ใน cards.js มี 2 เสียง: แมวเด็กเสียงใส กับแมวหนุ่มเสียงทุ้ม
-export const WORDS = ['meow', 'haha', 'later', 'safe', 'hurry', 'sorry', 'noob', 'bye', 'can', 'come', 'chill'];
+export const WORDS = ['meow', 'haha', 'later', 'safe', 'hurry', 'sorry', 'noob', 'bye', 'can', 'come', 'chill', 'doom', 'aww'];
 export const VOICES = ['kitten', 'tomcat'];
 
 const takes = (name) => (EFFECTS[name] > 1 ? Array.from({ length: EFFECTS[name] }, (_, k) => `${name}-${k + 1}`) : [name]);

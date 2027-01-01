@@ -133,7 +133,7 @@ export const EXTRAS = TYPES.filter((t) => CARDS[t].extra);
 export const typesWith = (extras) => HAND_TYPES.filter((t) => !CARDS[t].extra || extras.includes(t));
 
 export const EMOTES = ['เมี้ยว!', '555', 'ฝากไว้ก่อนเถอะ', 'รอดแล้ว!', 'เร็วๆ หน่อย', 'ขอโทษน้า',
-  'กากๆ', 'บ๊ายบายนะจ้ะ', 'ไหวป่าวน้อง', 'ก็มาดิค๊าบ', 'สบายๆป่ะ'];
+  'กากๆ', 'บ๊ายบายนะจ้ะ', 'ไหวป่าวน้อง', 'ก็มาดิค๊าบ', 'สบายๆป่ะ', 'โดนแน่ อิอิ', 'ไม่ร้องน๊า โอ๋เอ๋ โอ๋เอ๋'];
 
 export const LENGTHS = { quick: 'เร็ว', normal: 'ปกติ' };
 export const TURN_SECS = [15, 30, 60];
