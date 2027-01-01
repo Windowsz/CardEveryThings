@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { EXTRAS } from '../public/games/maew/cards.js';
+import { GAMES } from '../public/shared/games.js';
 import { Hub, MemoryStore } from '../public/shared/hub.js';
-import { command, createRoom, disconnect, join, REST_MS } from '../public/shared/room.js';
+import { command, createRoom, disconnect, hydrate, join, REST_MS } from '../public/shared/room.js';
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 }));
 afterEach(() => mock.timers.reset());
@@ -459,4 +460,108 @@ test('กดชนกันคนละเครื่องตอนข่า�
   assert.deepEqual(seen(list[1]), seen(list[0]));
   assert.deepEqual(seen(list[2]), seen(list[0]));
   assert.ok(JSON.parse(await store.load(code)).past.length <= 16);
+});
+
+// ---------- หลายเกมในห้องเดียว ----------
+
+test('หัวห้องเลือกเกม คนอื่นบอกว่าอยากเล่นเกมไหน เริ่มแล้วโหวตถูกล้าง', async () => {
+  const { clients: [host, friend] } = await room(2);
+  assert.equal(host.state.kind, 'maew');
+  await friend.send({ type: 'want', game: 'dog' });
+  assert.equal(host.state.members[1].want, 'dog');
+  await friend.send({ type: 'pick', game: 'dog' });
+  assert.match(friend.error.msg, /หัวห้อง/);
+  for (const game of ['constructor', '__proto__', 'nope', 5, null]) await host.send({ type: 'pick', game });
+  assert.equal(host.state.kind, 'maew');
+  await host.send({ type: 'pick', game: 'dog' });
+  assert.equal(friend.state.kind, 'dog');
+  await host.send({ type: 'start' });
+  assert.equal(host.state.members[1].want, undefined);
+  assert.ok(host.state.game.top);
+  host.error = null;
+  await host.send({ type: 'pick', game: 'maew' });
+  assert.match(host.error.msg, /เกมนี้จบก่อน/, 'เปลี่ยนเกมกลางคันไม่ได้');
+  assert.equal(friend.state.kind, 'dog');
+});
+
+test('กดอยากเล่นซ้ำ = ยกเลิก เปลี่ยนใจไปเกมอื่นได้', async () => {
+  const { clients: [host, friend] } = await room(2);
+  await friend.send({ type: 'want', game: 'dog' });
+  await friend.send({ type: 'want', game: 'maew' });
+  assert.equal(host.state.members[1].want, 'maew');
+  await friend.send({ type: 'want', game: 'maew' });
+  assert.equal(host.state.members[1].want, undefined);
+});
+
+test('ทางลัดของเกม: สร้างห้องมาแล้วเลือกเกมไว้ให้', async () => {
+  const hub = new Hub(new MemoryStore(), { onError: fail });
+  for (const [game, kind] of [['dog', 'dog'], [null, 'maew'], ['toString', 'maew']]) {
+    const c = new Client(hub);
+    await c.send({ type: 'create', game, name: 'มิ้น', avatar: 0 });
+    assert.equal(c.state.kind, kind);
+  }
+});
+
+for (const kind of Object.keys(GAMES)) {
+  test(`${GAMES[kind].name}: คนกับบอท 5 ตัวเล่นจนจบเอง แล้วเปลี่ยนเกมต่อในห้องเดิม`, async () => {
+    const { clients: [host, friend] } = await room(2, { hubs: 2 });
+    await host.send({ type: 'pick', game: kind });
+    await host.send({ type: 'settings', length: 'quick', turnSecs: 15 });
+    for (let i = 0; i < 5; i++) await host.send({ type: 'bot' });
+    await host.send({ type: 'start' });
+    for (let i = 0; i < 4000 && host.state.game.phase !== 'over'; i++) await pass(1000, 1000);
+    assert.equal(host.state.game.phase, 'over');
+    assert.equal(friend.state.game.winner, host.state.game.winner);
+    assert.equal(host.state.members.reduce((n, m) => n + m.wins, 0), 1);
+    const next = kind === 'maew' ? 'dog' : 'maew';
+    await host.send({ type: 'pick', game: next });
+    assert.equal(friend.state.game, null);
+    assert.equal(friend.state.kind, next);
+    await host.send({ type: 'start' });
+    assert.ok(friend.state.game);
+    assert.equal(friend.state.members.length, 7);
+  });
+}
+
+test('ระวังหมาดุ: เห่ากับจับไม่กวนเวลาของคนที่กำลังเล่น และคนอื่นไม่เห็นการ์ดที่จั่ว', async () => {
+  const { clients } = await room(3);
+  await clients[0].send({ type: 'pick', game: 'dog' });
+  await clients[0].send({ type: 'start' });
+  for (let i = 0; i < 400 && !clients[0].state.game.quiet.length; i++) {
+    const now = clients.find((c) => c.state.you === c.state.game.turn);
+    const { hand, drew, suit, top, owed } = now.state.game;
+    const card = (drew ? [drew] : hand).find((c) => GAMES.dog.canPlay(c, { top, suit, owed }));
+    await now.act(card ? { a: 'play', card, suit: 'r' } : { a: drew ? 'keep' : 'draw' });
+    if (now.state.game.phase === 'over') await clients[0].send({ type: 'start' });
+  }
+  const [{ id }] = clients[0].state.game.quiet;
+  const quiet = clients.find((c) => c.state.you === id);
+  const other = clients.find((c) => c !== quiet);
+  const before = { ...other.state };
+  await other.act({ a: 'catch', target: id });
+  assert.match(other.error.msg, /ช้าไปนิด/, 'เพิ่งเหลือใบเดียว ยังจับไม่ได้');
+  await pass(2000);
+  const { left } = other.state;
+  await other.act({ a: 'catch', target: id });
+  assert.equal(quiet.state.game.hand.length, 3);
+  assert.equal(other.state.game.stamp, before.game.stamp);
+  assert.ok(other.state.left <= left);
+  const seen = JSON.stringify(other.inbox.filter((m) => m.type === 'state').flatMap((m) => m.events).filter((e) => e.t === 'caught'));
+  assert.ok(!seen.includes('cards'));
+  assert.ok(JSON.stringify(quiet.inbox.at(-1).events).includes('cards'));
+});
+
+test('ห้องที่สร้างไว้ก่อนเว็บมีหลายเกม เล่นต่อได้หลังอัปเดต', () => {
+  const now = 1000;
+  const fresh = createRoom('12345');
+  join(fresh, { name: 'มิ้น', sid: 's1' }, now);
+  join(fresh, { name: 'ฟ้า', sid: 's2' }, now);
+  command(fresh, fresh.hostId, { type: 'start' }, now);
+  const old = JSON.parse(JSON.stringify(fresh));
+  delete old.kind;
+  delete old.settings.stack;
+  const back = hydrate(old);
+  assert.equal(back.kind, 'maew');
+  assert.equal(back.settings.stack, false);
+  command(back, back.game.turn, { type: 'act', a: 'draw', stamp: back.game.stamp }, now);
 });

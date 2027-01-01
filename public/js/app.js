@@ -1,4 +1,5 @@
 // แกนของเว็บ: หน้าแรก ห้องรอ แชท แต่งตัว ที่นั่งรอบโต๊ะ ส่วนหน้าโต๊ะของแต่ละเกมอยู่ใน games/<ชื่อเกม>/table.js
+import dog from '../games/dog/table.js';
 import maew from '../games/maew/table.js';
 import { EMOTES, MAX_PLAYERS, TURN_SECS } from '../shared/common.js';
 import { cleanLook, parseLook, PART_KEYS, PARTS, randomLook } from '../shared/looks.js';
@@ -13,7 +14,7 @@ import { seatRing } from './ring.js';
 import * as sfx from './sound.js';
 import { isStale, watchUpdates } from './updates.js';
 
-const TABLES = { maew };
+const TABLES = { maew, dog };
 const SITE = 'CardEveryThings';
 const PLACES = Object.keys(TABLES); // ทางลัด /<ชื่อเกม> เปิดหน้าแรกของเกมนั้น สร้างห้องแล้วเลือกเกมไว้ให้เลย
 /** หน้าแรกของเกมไหน null = หน้ารวมทุกเกม */
@@ -95,7 +96,7 @@ function homeHtml() {
   const place = placeOf();
   return `<div class="home">
     <div class="poster ${place ? '' : 'hub'}">${place ? TABLES[place].poster(SOLO) : `<h1>Card<br>Every<br>Things</h1>
-      <p>รวมเกมการ์ดไว้เล่นกับเพื่อน เข้าห้องเดียวกันแล้วค่อยเลือกเกม</p>
+      <p><span>รวมเกมการ์ดไว้เล่นกับเพื่อน</span> <span>เข้าห้องเดียวกันแล้วค่อยเลือกเกม</span></p>
       <ul class="covers">${PLACES.map((k) => `<li><a class="cover ${k}" href="/${k}">${TABLES[k].cover()}<b>${TABLES[k].name}</b></a></li>`).join('')}</ul>`}
     </div>
     <div class="entry">
@@ -556,12 +557,12 @@ function catsHtml() {
     const { name, avatar } = who(p.id);
     const seat = S.members.find((m) => m.id === p.id);
     const turn = g.phase !== 'over' && g.turn === p.id;
-    const { aim, wet, cls: own = [], badge = '' } = game.seat(p, { turn, size });
+    const { aim, tap = 'aim', wet, cls: own = [], badge = '' } = game.seat(p, { turn, size });
     const cls = ['cat', turn && 'turn', p.id === S.you && 'me', ...own, p.alive && !seat?.online && 'away'].filter(Boolean).join(' ');
     const inner = `<span class="ring">${catFace(avatar, wet)}</span><b>${esc(name)}</b>${
-      p.alive ? `<span class="n" aria-label="${p.count} ใบ">${p.count}</span>` : ''}${badge}`;
+      p.alive ? `<span class="n ${p.count > 9 ? 'ten' : ''}" aria-label="${p.count} ใบ">${p.count}</span>` : ''}${badge}`;
     return `<li data-id="${p.id}" class="${spots[i].badge < 0 ? 'west' : ''}" style="${at(spots[i].x, spots[i].y)}">${aim
-      ? `<button type="button" class="${cls}" data-do="aim" data-arg="${p.id}" data-k="aim${p.id}">${inner}</button>`
+      ? `<button type="button" class="${cls}" data-do="${tap}" data-arg="${p.id}" data-k="aim${p.id}">${inner}</button>`
       : `<div class="${cls}">${inner}</div>`}</li>`;
   }).join('')}</ul>`;
 }

@@ -367,7 +367,7 @@ export function viewFor(room, id, now, heard = 0, seen = null) {
       id: m.id, name: m.name, avatar: m.avatar, bot: m.bot, online: m.online, wins: m.wins, want: m.want,
     })),
     roster: game ? room.roster : {},
-    game: game && game.view(id),
+    game: game && game.view(id, now),
     left: game ? Math.max(0, room.clock.deadline - now) : 0,
     total: room.clock.total,
     chat: (room.chat ?? []).filter((c) => c.n > heard),

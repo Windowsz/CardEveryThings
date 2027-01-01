@@ -11,10 +11,11 @@
 //  note(room, ev, now)           ดูเหตุการณ์ที่เพิ่งเกิด
 //  plan(room, wait), runBot(room, due, now)   บอทจะทำอะไรเมื่อไหร่ และลงมือทำ
 //
-// ออบเจกต์เกมต้องมี phase ('over' = จบ), stamp, actor(), tick(), forfeit(id), view(id), drainEvents()
+// ออบเจกต์เกมต้องมี phase ('over' = จบ), stamp, actor(), tick(), forfeit(id), view(id, now), drainEvents()
+import dog from '../games/dog/rules.js';
 import maew from '../games/maew/rules.js';
 
-export const GAMES = { maew };
+export const GAMES = { maew, dog };
 export const FIRST = 'maew'; // เกมที่เลือกไว้ให้ตอนสร้างห้อง และเกมของห้องที่สร้างไว้ก่อนจะมีหลายเกม
 
 export const isGame = (id) => typeof id === 'string' && Object.hasOwn(GAMES, id);

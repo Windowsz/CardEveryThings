@@ -598,7 +598,7 @@ export default {
   hand: handHtml,
   cover: () => cardArt('bath'),
   poster: (solo) => `<h1>แมวไม่<br>อาบน้ำ</h1>
-      <p>เกมการ์ดลุ้นจั่ว ใครเจอขันโดนจับอาบน้ำ${solo ? '' : ' เล่นออนไลน์พร้อมกันได้ 15 คน'}</p>
+      <p><span>เกมการ์ดลุ้นจั่ว</span> <span>ใครเจอขันโดนจับอาบน้ำ</span>${solo ? '' : ' <span>เล่นออนไลน์พร้อมกันได้ 15 คน</span>'}</p>
       ${hero()}`,
   waiting: waitingFor,
   called: (g) => (g.phase === 'favor' ? 'มีคนอ้อนขอการ์ดคุณ' : 'ถึงตาคุณแล้ว'),

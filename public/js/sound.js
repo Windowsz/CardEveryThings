@@ -25,14 +25,15 @@ export function unlock() {
 
 // เอฟเฟกต์: ตัวเลขคือมีกี่แบบ สุ่มเล่นสลับกันจะได้ไม่ซ้ำเดิมทุกครั้ง
 // splash กับ safe เป็นเสียงยาวชิ้นเดียว ผสมมาให้ตรงจังหวะภาพใน style.css (น้ำสาดตอน 1.2 วิ)
-export const EFFECTS = { turn: 1, chat: 1, card: 3, draw: 3, nope: 1, shake: 1, splash: 1, safe: 1, win: 1 };
+export const EFFECTS = { turn: 1, chat: 1, card: 3, draw: 3, nope: 1, shake: 1, splash: 1, safe: 1, win: 1, woof: 1 };
 
-// เสียงพูดของข้อความด่วน เรียงตาม EMOTES ใน cards.js มี 2 เสียง: แมวเด็กเสียงใส กับแมวหนุ่มเสียงทุ้ม
+// เสียงพูดของข้อความด่วน เรียงตาม EMOTES ใน shared/common.js มี 2 เสียง: แมวเด็กเสียงใส กับแมวหนุ่มเสียงทุ้ม
 export const WORDS = ['meow', 'haha', 'later', 'safe', 'hurry', 'sorry', 'noob', 'bye', 'can', 'come', 'chill', 'doom', 'aww'];
 export const VOICES = ['kitten', 'tomcat'];
+const SHOUTS = ['bark']; // คำที่เกมสั่งให้พูดเอง ไม่อยู่ในปุ่มแซว
 
 const takes = (name) => (EFFECTS[name] > 1 ? Array.from({ length: EFFECTS[name] }, (_, k) => `${name}-${k + 1}`) : [name]);
-export const FILES = [...Object.keys(EFFECTS).flatMap(takes), ...VOICES.flatMap((v) => WORDS.map((w) => `${v}-${w}`))];
+export const FILES = [...Object.keys(EFFECTS).flatMap(takes), ...VOICES.flatMap((v) => [...WORDS, ...SHOUTS].map((w) => `${v}-${w}`))];
 
 const clips = {};
 let loading = false;
@@ -62,11 +63,11 @@ export function play(name) {
   start(all[Math.floor(Math.random() * all.length)]);
 }
 
-/** พูดข้อความด่วน แมวแต่ละตัวได้เสียงเดิมของตัวเองเสมอ คืนค่าว่าพูดนานกี่วินาที */
+/** พูดข้อความด่วน (i = ลำดับใน EMOTES หรือชื่อคำ) แมวแต่ละตัวได้เสียงเดิมของตัวเองเสมอ คืนค่าว่าพูดนานกี่วินาที */
 export function say(i, who) {
   const n = [...who].reduce((sum, c) => sum + c.charCodeAt(0), 0);
   // ขยับสูงต่ำแค่นิดเดียว เร่งมากกว่านี้จะฟังไม่รู้เรื่อง
-  const file = `${VOICES[n % VOICES.length]}-${WORDS[i]}`;
+  const file = `${VOICES[n % VOICES.length]}-${WORDS[i] ?? i}`;
   const rate = 0.94 + (Math.floor(n / VOICES.length) % 4) * 0.04;
   start(file, rate);
   return clips[file] ? clips[file].duration / rate : 0;

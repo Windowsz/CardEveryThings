@@ -1,7 +1,7 @@
 {
-  "name": "maew-mai-ab-nam",
+  "name": "cardeverythings",
   "version": "1.0.0",
-  "description": "แมวไม่อาบน้ำ - เกมการ์ดออนไลน์เล่นพร้อมกันได้ 2-15 คน",
+  "description": "CardEveryThings - รวมเกมการ์ดออนไลน์เล่นพร้อมกันได้ 2-15 คน",
   "private": true,
   "type": "module",
   "engines": {

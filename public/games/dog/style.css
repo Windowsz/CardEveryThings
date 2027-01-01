@@ -1,0 +1,49 @@
+/* ระวังหมาดุ: หน้ารั้วบ้านในซอย กำแพงบล็อกสีมินต์ ขอบทางขาวแดง */
+body[data-game=dog] {
+  --tile: #a3d5c4; --grout: #c4e8dc; --water: #8f9bb0;
+  background: var(--tile) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='104' height='92'%3E%3Cpath d='M0 1.5H104M0 47.5H104M1.5 0V46M53.5 46V92' stroke='%23c4e8dc' stroke-width='3'/%3E%3C/svg%3E");
+}
+[data-game=dog] .wave { display: none; }
+[data-game=dog] #water { background: repeating-linear-gradient(90deg, var(--red) 0 46px, #fff 46px 92px) 0 0 / 100% 16px no-repeat, linear-gradient(var(--ink), var(--ink)) 0 16px / 100% 3px no-repeat, var(--water); border-top: 3px solid var(--ink); }
+
+[data-game=dog] :is(.deck, .facedown) { background: #1f7a68 radial-gradient(circle at 50% 50%, #2f9f86 0 56%, transparent 57%) center / 100% auto; }
+[data-game=dog] .deck svg { width: 52%; aspect-ratio: 1; }
+[data-game=dog] .mini { background: radial-gradient(circle, #2f9f86 0 6px, #1f7a68 6.5px); }
+.thing { display: block; aspect-ratio: 1; overflow: visible; }
+
+/* ต้องวางสีอะไร เลขอะไร */
+.need { width: 33cqw; text-align: center; font-size: clamp(12px, 6.6cqw, 16px); line-height: 1.25; font-weight: 700; }
+@container (max-width: 170px) { [data-game=dog] .need { font-size: 11px; } [data-game=dog] .piles:has(.champ) + .feed { display: none; } }
+.need i { display: grid; place-items: center; width: min(19cqw, 30cqh, 62px); aspect-ratio: 1; margin: 0 auto 3px; border: 2.5px solid var(--ink); border-radius: 50%; background: var(--c); }
+.need .thing { width: 72%; }
+.need span { display: block; white-space: nowrap; }
+.need strong { display: block; font: 400 clamp(28px, 16cqw, 56px)/1.05 var(--shown); color: var(--red); }
+
+.suits { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; max-width: 440px; margin: auto; }
+.suit { display: grid; grid-template-columns: 24px auto; place-content: center; align-items: center; gap: 4px; min-height: 48px; padding: 2px; border: 2.5px solid var(--ink); border-radius: 14px; background: var(--c); font-size: 15px; font-weight: 700; }
+.suit .thing { width: 24px; }
+@media (max-width: 380px), (max-height: 480px) { .suits { gap: 5px; } .suit { grid-template-columns: 19px auto; gap: 2px; padding: 0; font-size: 14px; } .suit .thing { width: 19px; } }
+.suit:active { transform: translateY(2px); }
+.btn.bark { min-width: 190px; min-height: 58px; background: var(--soap); font: 400 32px/1 var(--shown); animation: beckon .35s ease-in-out infinite alternate; }
+.btn.grab { background: var(--red); color: #fff; animation: beckon .5s ease-in-out infinite alternate; }
+
+/* ถือการ์ดเยอะ: ซ้อนกันให้พอดีจอ เห็นเลขมุมซ้ายครบทุกใบ เยอะกว่านั้นค่อยเลื่อน */
+[data-game=dog] .hand { container-type: inline-size; }
+[data-game=dog] .cards { gap: 0; padding-inline: 14px; }
+[data-game=dog] .cards .card { --fit: calc((100cqw - 28px - var(--w)) / max(1, var(--n) - 1) - var(--w)); }
+[data-game=dog] .cards.many .card { --w: 74px; }
+[data-game=dog] .cards.lots .card { --w: 68px; }
+[data-game=dog] .cards .card + .card { margin-left: clamp(var(--w) * -.62, var(--fit), 7px); }
+[data-game=dog] .card-name { justify-items: start; place-items: center start; padding-left: .42em; }
+[data-game=dog] :is(.pile, .sheet, .flash) .card-name { place-items: center; padding-left: 0; }
+.cards .card.no { filter: saturate(.8) contrast(.58) brightness(1.2); }
+.cards .card.on { z-index: 1; filter: none; }
+
+[data-game=dog] .cat.last .n { background: var(--red); color: #fff; }
+.bubble.woof { background: var(--soap); font: 400 27px/1.3 var(--shown); max-width: none; }
+/* โดนจับได้: ป้ายหมาดุบังกลางโต๊ะพอดีกรอบ ไม่ล้นไปทับแมว */
+.sign { position: absolute; display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; gap: 6px; padding: 8px 8px 7px; border: 3px solid var(--ink); border-radius: 18px; background: #fff; box-shadow: inset 0 0 0 5px var(--red); text-align: center; animation: fade 1.7s both; }
+body:has(.champ) .sign { display: none; } /* ไม่บังคนชนะ */
+.sign .face { width: auto; height: 100%; max-width: 100%; animation: shake .09s 10 alternate; }
+.sign p { font-size: 15px; line-height: 1.3; font-weight: 700; text-wrap: balance; }
+@media (prefers-reduced-motion: reduce) { .btn.bark, .btn.grab, .sign .face { animation: none; } }

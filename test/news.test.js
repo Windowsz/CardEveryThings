@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NEWS, unseen } from '../public/js/news.js';
+import { DECK } from '../public/games/dog/cards.js';
 import { CARDS } from '../public/games/maew/cards.js';
 
 test('ประกาศของใหม่: รหัสไม่ซ้ำ ข้อความครบ การ์ดที่อ้างถึงมีจริง', () => {
   assert.equal(new Set(NEWS.map((n) => n.id)).size, NEWS.length);
   for (const n of NEWS) {
     assert.ok(n.id && n.title && n.text);
-    for (const c of n.cards ?? []) assert.ok(CARDS[c], c);
+    for (const c of n.cards ?? []) assert.ok(n.game === 'dog' ? DECK.includes(c) : CARDS[c], c);
   }
 });
 
