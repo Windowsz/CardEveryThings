@@ -127,9 +127,10 @@ const NECKS = [
 
 function head(id, { fur, pat = 'solid', c, d = '#3a3440', eye = '#ffcf3f', eye2 = eye, ear = '#f7b3bf', mood: own = 'ok', hat = 0, face = 0, neck = 0 }, mood = own) {
   const { under = '', over = '' } = FACES[face];
+  const plain = mood === 'shut'; // เว้นตากับปากไว้ให้วาดเอง
   return `<clipPath id="hc-${id}"><path d="${HEAD}"/></clipPath>${NECKS[neck]}
     <path d="${HEAD}" fill="${fur}"/><g clip-path="url(#hc-${id})">${PATTERNS[pat](c, d)}</g>
-    <path d="${EARS}" fill="${ear}"/><path d="${HEAD}" fill="none" ${line}/>${under}${WHISKERS}${eyes(mood, eye, eye2)}${NOSE}${mouth(mood)}${over}${HATS[hat]}`;
+    <path d="${EARS}" fill="${ear}"/><path d="${HEAD}" fill="none" ${line}/>${under}${WHISKERS}${plain ? '' : eyes(mood, eye, eye2)}${NOSE}${plain ? '' : mouth(mood)}${over}${HATS[hat]}`;
 }
 
 // ---------- หน้าตาแมวของผู้เล่น ----------
@@ -173,6 +174,23 @@ const paw = (fur, t = '') => `<g transform="${t}"><path d="M-22 60V4C-22 -26 22 
 // อุ้งเท้าเกาะขอบ ปลายเท้าชี้ลง
 const grip = (fur, t) => `<g transform="${t}"><rect x="-23" y="-20" width="46" height="72" rx="22" fill="${fur}" ${line}/><path d="M-8 34V44M8 34V44" ${thin}/></g>`;
 
+/** กล่องพัสดุ open = ฝาเปิดอยู่ */
+const box = (t, open = false) => `<g transform="${t}">${open
+  ? `<path d="M-70 -34L-98 -66L-34 -62L-20 -34ZM70 -34L98 -66L34 -62L20 -34Z" fill="#e8b878" ${line}/>` : ''}
+  <path d="M-72 -34H72L64 62H-64Z" fill="#d39a58" ${line}/>${open ? '' : `<path d="M-72 -34L-60 -54H60L72 -34Z" fill="#e8b878" ${line}/><path d="M-13 -54H13L15 -6H-15Z" fill="#f6dcae" ${line}/>`}
+  <path d="M26 20H50M26 34H50M26 48H42" ${thin}/><path d="M-50 44V22M-50 22L-58 31M-50 22L-42 31M-30 44V22M-30 22L-38 31M-30 22L-22 31" ${thin}/></g>`;
+
+/** แมวส้มหน้าเอ๋อ ตาเหล่คนละทาง ลิ้นห้อย */
+const goofy = (id) => `${head(id, ORANGE, 'shut')}
+  <circle cx="69" cy="105" r="22" fill="#fff" ${line}/><circle cx="131" cy="105" r="17" fill="#fff" ${line}/><circle cx="78" cy="112" r="7.5" fill="${INK}"/><circle cx="125" cy="98" r="6" fill="${INK}"/>
+  <path d="M80 140Q100 154 122 138" ${thin}/><path d="M102 148V164A10 10 0 0 0 122 162V143Q112 149 102 148Z" fill="#f2879b" stroke="${INK}" stroke-width="3.5" stroke-linejoin="round"/>`;
+
+/** แมวขาววิ่งหน้าตื่น */
+const dash = (id) => `<path d="M52 132C30 120 22 96 34 78" stroke="${INK}" stroke-width="22" fill="none" stroke-linecap="round"/><path d="M52 132C30 120 22 96 34 78" stroke="#fff" stroke-width="12" fill="none" stroke-linecap="round"/>
+    <path d="M56 150L34 184M78 158L66 192M128 158L150 190M146 148L178 176" stroke="${INK}" stroke-width="24" stroke-linecap="round"/><path d="M56 150L34 184M78 158L66 192M128 158L150 190M146 148L178 176" stroke="#fff" stroke-width="14" stroke-linecap="round"/>
+    <path d="M44 140C44 112 80 108 110 110C146 112 158 128 154 148C150 170 50 172 44 140Z" fill="#fff" ${line}/>
+    ${small(id, MANEE, 'shock', 78, 62, 0.6)}`;
+
 const small = (id, cat, mood, x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})">${head(id, cat, mood)}</g>`;
 
 const [ORANGE, , BLACK, SIAM, KORAT, TUX, COPPER, MANEE] = CATS;
@@ -182,7 +200,7 @@ const KONJA = { ...BLACK, fur: '#2c2c3b' };
 export const CARD_COLOR = {
   bath: '#15151f', escape: '#48b87c', ignore: '#e3202c', pass: '#ff8f3a', sleep: '#7c6bd6', peek: '#1fb3b0', bottom: '#b5d93a',
   point: '#8fd3f4', arrange: '#d65fae', sneak: '#5a63ad', reverse: '#f3eddc', trade: '#a8ecd0',
-  stash: '#c3a6f5', dryer: '#4a9be8',
+  stash: '#c3a6f5', dryer: '#4a9be8', orange: '#2456a6', laser: '#e6dcff', zoom: '#1d2266', parcel: '#f59ad0',
   scratch: '#c58a4a', beg: '#ff7fa3', siam: '#f1d3a4', korat: '#b9c9da', manee: '#ffd94d', copper: '#eec3a0', konja: '#a9a4c9',
 };
 
@@ -254,6 +272,20 @@ const ART = {
     ${small('dryer', MANEE, 'star', 14, 68, 0.66)}
     <path d="M112 62C108 72 102 76 94 78M92 44C86 54 78 56 68 54M128 82C126 92 122 98 114 102" stroke="#fff" stroke-width="8" fill="none" stroke-linecap="round"/>
     ${blower('translate(152 40) rotate(-42) scale(.86)')}`,
+  orange: `<g stroke="#ffcf3f" stroke-width="9" stroke-linecap="round" fill="none"><path d="M20 34C14 12 44 8 42 28C41 38 30 38 30 50M30 66V67"/><path d="M160 30C154 8 184 4 182 24C181 34 170 34 170 46M170 62V63"/></g>
+    <g transform="translate(6 18) scale(.94)">${goofy('orange')}</g>`,
+  laser: `<path d="M-10 190H210V240H-10Z" fill="#cbb8f2"/>
+    <path d="M206 -12L104 62" stroke="#ff4d5a" stroke-width="7" stroke-linecap="round" opacity=".55"/>
+    ${small('laser', TUX, 'shock', 10, 22, 0.9)}
+    <circle cx="100" cy="68" r="24" fill="#ff4d5a" opacity=".35"/><circle cx="100" cy="68" r="12" fill="#ff1f33" ${line}/><circle cx="96" cy="64" r="3.5" fill="#fff"/>
+    <g transform="rotate(54 190 6)"><rect x="176" y="-30" width="30" height="50" rx="8" fill="#9fb0c4" ${line}/></g>`,
+  zoom: `<g fill="#fff"><circle cx="24" cy="26" r="4"/><circle cx="76" cy="14" r="3"/><circle cx="110" cy="40" r="4"/><circle cx="14" cy="78" r="3"/></g>
+    <circle cx="156" cy="44" r="33" fill="#ffe27a" ${line}/><path d="M156 44V22M156 44H174" ${line}/><circle cx="156" cy="44" r="4" fill="${INK}"/>
+    <path d="M-6 112H34M-10 138H22M-6 164H30" stroke="#8fd3f4" stroke-width="8" stroke-linecap="round"/>
+    ${dash('zoom')}`,
+  parcel: `${small('parcel', CATS[14], 'star', 34, -6, 0.66)}
+    ${box('translate(100 136) scale(1.06)', true)}
+    <g ${line}><rect x="8" y="30" width="30" height="42" rx="6" fill="#fff" transform="rotate(-18 23 51)"/><rect x="162" y="30" width="30" height="42" rx="6" fill="#e3202c" transform="rotate(18 177 51)"/></g>`,
   siam: small('siam', SIAM, 'ok', 0, 4, 1),
   korat: small('korat', KORAT, 'smug', 0, 4, 1),
   manee: small('manee', MANEE, 'ok', 0, 4, 1),
@@ -275,7 +307,7 @@ const symbol = (id, body, box = '0 0 200 200') => `<symbol id="${id}" viewBox="$
 export function sprite() {
   return `<svg width="0" height="0" style="position:absolute" aria-hidden="true">${
     Object.entries(ART).map(([k, v]) => symbol(`art-${k}`, v)).join('')}${
-    symbol('dipper', dipper('translate(6 20)'), '0 0 212 146')}${symbol('blower', blower('translate(52 36)'), '0 0 112 140')}${symbol('hero', HERO, '0 0 400 330')}</svg>`;
+    symbol('dipper', dipper('translate(6 20)'), '0 0 212 146')}${symbol('blower', blower('translate(52 36)'), '0 0 112 140')}${symbol('goofy', goofy('goofy'), '14 14 172 164')}${symbol('dash', dash('dash'), '10 60 190 145')}${symbol('box', box('translate(80 62)'), '0 0 160 132')}${symbol('hero', HERO, '0 0 400 330')}</svg>`;
 }
 
 // แมวแต่งได้หลายล้านแบบ จึงวาดเฉพาะตัวที่ใช้จริง ครั้งแรกที่เจอ
@@ -294,4 +326,5 @@ function catSymbol(value, wet) {
 const use = (id, cls) => `<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
 export const catFace = (look, wet = false, cls = 'face') => use(catSymbol(look, wet), cls);
 export const cardArt = (type) => use(`art-${type}`, 'art');
+export const goofyFace = () => use('goofy', 'face');
 export const hero = () => use('hero', 'hero-art');

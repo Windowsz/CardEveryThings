@@ -7,7 +7,7 @@ export const BOT_NAMES = [
 ];
 
 // การ์ดที่บอทยอมเสียก่อน -> หวงที่สุด
-const VALUE = ['bath', 'siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'beg', 'sneak', 'trade', 'peek', 'arrange', 'pass', 'point', 'reverse', 'sleep', 'dryer', 'ignore', 'stash', 'escape'];
+const VALUE = ['bath', 'siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'zoom', 'parcel', 'beg', 'sneak', 'trade', 'orange', 'peek', 'arrange', 'pass', 'point', 'reverse', 'sleep', 'laser', 'dryer', 'ignore', 'stash', 'escape'];
 
 const pickFrom = (list, rand) => list[Math.floor(rand() * list.length)];
 
@@ -19,6 +19,7 @@ export function wantsNope(view, id, rand) {
   if (p.by === id) return !live && rand() < 0.6;
   if (!live) return false;
   if (p.target === id) return rand() < 0.6;
+  if (p.kind === 'zoom') return (view.hand.includes('escape') || view.hand.includes('stash')) && rand() < 0.3;
   return p.kind === 'pass' && view.next === id && rand() < 0.65;
 }
 
@@ -62,15 +63,24 @@ export function decide(view, id, memo, played, rand) {
     if (has('point')) return { a: 'play', card: 'point', n: 1, target: pickFrom(rivals, rand).id };
     if (has('pass')) return { a: 'play', card: 'pass', n: 1 };
     if (has('dryer') && view.wet?.length) return { a: 'play', card: 'dryer', n: 1, target: pickFrom(view.wet, rand) };
+    if (has('laser')) return { a: 'play', card: 'laser', n: 1 };
     if (has('sleep')) return { a: 'play', card: 'sleep', n: 1 };
     if (has('reverse')) return { a: 'play', card: 'reverse', n: 1 };
     if (risk === 1 && has('bottom')) return { a: 'play', card: 'bottom', n: 1 };
     if (risk === 1 && has('scratch')) return { a: 'play', card: 'scratch', n: 1 };
+    if (risk < 1 && has('orange')) return { a: 'play', card: 'orange', n: 1 };
   }
 
   // ไม่มีหนีทันแล้ว: ขอแลกมือกับคนที่มีการ์ดเยอะสุด
   const rich = rivals.reduce((a, b) => (b.count > a.count ? b : a));
   if (has('trade') && !has('escape') && !rich.stash && rich.count >= hand.length) return { a: 'play', card: 'trade', n: 1, target: rich.id };
+
+  // มือตัวเองไม่มีอะไรน่าหวง ค่อยชวนแลกทั้งวง
+  if (!has('escape') && !has('stash') && played < 2) {
+    if (has('zoom') && rivals.every((p) => !p.stash) && rivals.some((p) => p.count > hand.length)) return { a: 'play', card: 'zoom', n: 1 };
+    if (has('parcel') && hand.length > 1 && rivals.some((p) => p.count) && rand() < 0.5) return { a: 'play', card: 'parcel', n: 1 };
+  }
+  if (has('orange') && !scared && played < 2 && rand() < 0.3) return { a: 'play', card: 'orange', n: 1 };
 
   const others = rivals.filter((p) => p.count > 0 && !p.stash); // ไม่หยิบจากคนที่ซุกขันไว้
   if (others.length && played < 2 && rand() < 0.5) {

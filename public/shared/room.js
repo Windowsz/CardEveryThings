@@ -7,6 +7,7 @@ import { BOT_NAMES, decide, prankTarget, wantsNope } from './bots.js';
 
 const SEC = 1000;
 const PHASE_MS = { pending: 4 * SEC, splash: 3.2 * SEC, favor: 25 * SEC, hide: 25 * SEC, sneak: 25 * SEC, arrange: 25 * SEC };
+const SHOW_MS = { orange: 3.2 * SEC, laser: 4.6 * SEC, zoom: 2.6 * SEC, parcel: 3.2 * SEC }; // ให้ทันภาพใน app.js
 const OFFLINE_ACTOR_MS = 8 * SEC; // คนที่หลุดไปได้เวลาแค่นี้ เพื่อนจะได้ไม่ต้องรอนาน
 const RETURN_MS = 12 * SEC; // กลับมาทันตอนเป็นตาตัวเอง ได้เวลาอย่างน้อยเท่านี้
 const SEEN_TIMEOUT = 75 * SEC;
@@ -346,7 +347,7 @@ function settle(room, now) {
   }
   if (clock.stamp !== game.stamp) {
     const actor = memberOf(room, game.actor());
-    let total = PHASE_MS[game.phase] ?? room.settings.turnSecs * SEC;
+    let total = SHOW_MS[game.show?.kind] ?? PHASE_MS[game.phase] ?? room.settings.turnSecs * SEC;
     if (actor && !actor.bot && !actor.online) total = Math.min(total, OFFLINE_ACTOR_MS);
     Object.assign(clock, { stamp: game.stamp, total, deadline: now + total });
   }

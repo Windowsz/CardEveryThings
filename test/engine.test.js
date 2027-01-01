@@ -157,7 +157,7 @@ test('สิ่งที่ส่องไว้ตรงกับกองเ�
       try {
         if (rand() < 0.01) g.forfeit(pick(g.alive));
         else if (wet && rand() < 0.1) g.prank(wet, null);
-        else if (phase === 'hide') g.hide(turn, pick([0, 1, 2, deck.length]));
+        else if (phase === 'hide') g.hide(g.hider, pick([0, 1, 2, deck.length]));
         else if (phase === 'arrange' && deck.length > 2) g.arrange(turn, shuffle([0, 1, 2], rand));
         else if (phase === 'play' && rand() < 0.6) g.play(turn, { card, target: pick(g.alive) });
         else g.tick();
@@ -419,7 +419,7 @@ test('แมวเปียกแกล้งได้ตาละ 1 ตัว �
 
 test('เกมที่เริ่มไว้ก่อนอัปเดตเล่นต่อได้', () => {
   const data = JSON.parse(JSON.stringify(new Game(ids(4), { rand: seeded(2) })));
-  for (const key of ['dir', 'pranks', 'pranked', 'sneak', 'spied', 'extras', 'gone', 'sub']) delete data[key];
+  for (const key of ['dir', 'pranks', 'pranked', 'sneak', 'spied', 'extras', 'gone', 'sub', 'show', 'hider', 'caught', 'stay', 'spun']) delete data[key];
   const g = Game.from(data, seeded(4));
   while (g.phase !== 'over') {
     for (const id of g.out) if (g.prankState(id) === 'ready') g.prank(id);
@@ -440,7 +440,7 @@ test('การ์ดเสริมมีเฉพาะห้องที่�
     }
     return EXTRAS.filter((t) => types.has(t));
   };
-  assert.deepEqual(EXTRAS, ['stash', 'dryer']);
+  assert.deepEqual(EXTRAS, ['stash', 'dryer', 'orange', 'laser', 'zoom', 'parcel']);
   assert.deepEqual(seen([]), []);
   for (const t of EXTRAS) assert.deepEqual(seen([t]), [t]);
   assert.deepEqual(seen(EXTRAS), EXTRAS);
@@ -625,10 +625,10 @@ test('ซุกขัน: ในกองไม่เหลือขัน ค�
 
 test('เล่นสุ่มทุกท่าพร้อมการ์ดเสริม: ขันครบเสมอ ในกองมีขันทุกตา การ์ดที่ปิดไว้ไม่โผล่ และเกมจบ', () => {
   const met = new Set();
-  for (let seed = 1; seed <= 1200; seed++) {
+  for (let seed = 1; seed <= 2400; seed++) {
     const rand = seeded(seed);
     const pick = (list) => list[Math.floor(rand() * list.length)];
-    const extras = [[], ['stash'], ['dryer'], EXTRAS][seed % 4];
+    const extras = [[], ['stash'], ['dryer'], EXTRAS, ['orange', 'dryer'], ['laser', 'stash'], ['zoom', 'stash'], ['parcel', 'stash']][seed % 8];
     let g = new Game(ids(2 + (seed % 14)), { rand, extras, length: seed % 3 ? 'quick' : 'normal' });
     for (const id of g.order) g.hands[id].push(...extras, ...extras);
     let steps = 0;
@@ -640,7 +640,7 @@ test('เล่นสุ่มทุกท่าพร้อมการ์ด�
         const roll = rand();
         if (roll < 0.004) g.forfeit(pick(g.order));
         else if (wet && roll < 0.08) g.prank(wet, rand() < 0.5 ? null : pick(g.alive));
-        else if (phase === 'hide') g.hide(turn, Math.floor(rand() * (g.deck.length + 1)));
+        else if (phase === 'hide') g.hide(g.hider, Math.floor(rand() * (g.deck.length + 1)));
         else if (phase === 'sneak') g.rob(turn, Math.floor(rand() * g.hand(g.sneak.target).length));
         else if (phase === 'favor') g.give(g.favor.target, pick(g.hand(g.favor.target)));
         else if (phase === 'pending' && roll < 0.3) g.nope(pick(g.alive));
@@ -661,14 +661,210 @@ test('เล่นสุ่มทุกท่าพร้อมการ์ด�
       assert.equal(g.alive.length + g.out.length, g.order.length, where);
       if (g.phase === 'over') break;
       const held = ['splash', 'hide'].includes(g.phase) ? 1 : 0;
+      assert.equal(Boolean(g.hider), g.phase === 'hide', where);
+      assert.equal(Boolean(g.show), g.phase === 'show', where);
       const hidden = g.alive.reduce((sum, id) => sum + g.stashed(id), 0);
       assert.equal(g.bathsInDeck() + hidden + held, g.alive.length - 1, where);
       if (!held) assert.ok(g.bathsInDeck() > 0, where);
-      assert.ok(g.alive.includes(g.turn) && g.alive.includes(g.next()), where);
+      assert.ok(held || g.alive.includes(g.turn), where); // เจ้าของเทิร์นตกรอบหรือออกไประหว่างที่คนอื่นถือขันอยู่ได้
+      assert.ok(g.alive.includes(g.next()), where);
       assert.ok(g.next() !== g.turn, where);
       if (steps % 40 === 0) g = Game.from(JSON.parse(JSON.stringify(g)), rand); // เหมือนเก็บใน Redis แล้วปลุกกลับมา
     }
     assert.deepEqual([...g.out, g.winner].sort(), [...g.order].sort());
   }
-  for (const t of ['kept', 'trap', 'stashed', 'fell', 'revive', 'fizzle', 'prank', 'left', 'win']) assert.ok(met.has(t), t);
+  for (const t of ['kept', 'trap', 'stashed', 'fell', 'revive', 'fizzle', 'prank', 'left', 'win', 'show', 'orange', 'zoom', 'parcel']) assert.ok(met.has(t), t);
+});
+
+/** เล่นการ์ดที่ต้องโชว์ แล้วเดินไปถึงตอนโชว์ rolls = ผลสุ่มที่อยากได้ */
+function onStage(g, by, card, rolls = []) {
+  g.play(by, { card });
+  const { rand } = g;
+  g.rand = () => rolls.shift() ?? rand();
+  g.tick();
+  assert.equal(g.phase, 'show');
+  assert.equal(g.actor(), null);
+  return g.view(by).show;
+}
+
+test('แมวส้ม: สุ่มได้ครบ 4 แบบ และแต่ละแบบมีผลถูกต้อง', () => {
+  const start = () => table({ a: ['orange'], b: ['korat'], c: [] }, ['siam', 'manee', 'copper', 'bath', 'bath']);
+  let g = start();
+  assert.deepEqual(onStage(g, 'a', 'orange', [0]), { kind: 'orange', by: 'a', to: null, got: 'peek' });
+  assert.throws(() => g.draw('a'), RuleError);
+  g.tick();
+  assert.deepEqual([g.turn, g.phase, g.view('a').spy.cards], ['a', 'play', ['siam', 'manee', 'copper']]);
+  assert.equal(g.view('b').spy, null);
+
+  g = start();
+  assert.deepEqual(onStage(g, 'a', 'orange', [0.3, 0]), { kind: 'orange', by: 'a', to: 'b', got: 'steal' });
+  g.tick();
+  assert.deepEqual([g.turn, g.hand('a'), g.hand('b')], ['a', ['korat'], []]);
+
+  g = start();
+  assert.equal(onStage(g, 'a', 'orange', [0.6]).got, 'sleep');
+  g.tick();
+  assert.deepEqual([g.turn, g.deck.length], ['b', 5]);
+
+  g = start();
+  assert.equal(onStage(g, 'a', 'orange', [0.9]).got, 'more');
+  g.tick();
+  assert.deepEqual([g.turn, g.turnsLeft, g.view('a').spun], ['a', 2, true]);
+  g.draw('a');
+  assert.equal(g.turn, 'a');
+  g.draw('a');
+  assert.deepEqual([g.turn, g.turnsLeft, g.spun], ['b', 1, false]);
+
+  g = table({ a: ['orange'], b: [], c: [] }, ['siam', 'bath', 'bath']); // ไม่มีใครมีการ์ดให้หยิบ
+  assert.notEqual(onStage(g, 'a', 'orange', [0.3]).got, 'steal');
+});
+
+test('แมวส้ม: เพื่อนที่จะโดนหยิบออกไปก่อน หรือโดนเมิน ก็ไม่พัง', () => {
+  const g = table({ a: ['orange'], b: ['korat'], c: [] }, ['siam', 'manee', 'bath', 'bath']);
+  onStage(g, 'a', 'orange', [0.3, 0]);
+  g.forfeit('b');
+  assert.equal(g.phase, 'show');
+  g.tick();
+  assert.deepEqual([g.turn, g.phase, g.bathsInDeck()], ['a', 'play', 1]);
+  const h = table({ a: ['orange'], b: ['ignore'], c: [] }, ['siam', 'bath', 'bath']);
+  h.play('a', { card: 'orange' });
+  h.nope('b');
+  h.tick();
+  assert.deepEqual([h.turn, h.phase, h.show], ['a', 'play', null]);
+});
+
+test('เลเซอร์แดง: คนที่โดนชี้จั่วแทน แล้ววงเดินต่อจากคนเล่น', () => {
+  let g = table({ a: ['laser'], b: [], c: [] }, ['siam', 'bath', 'bath']);
+  assert.equal(onStage(g, 'a', 'laser', [0.99]).to, 'c');
+  g.tick();
+  assert.deepEqual([g.hand('c'), g.hand('a'), g.turn], [['siam'], [], 'b']);
+
+  g = table({ a: ['laser'], b: [], c: [] }, ['siam', 'bath', 'bath']); // หยุดที่ตัวเอง
+  assert.equal(onStage(g, 'a', 'laser', [0]).to, 'a');
+  g.tick();
+  assert.deepEqual([g.hand('a'), g.turn], [['siam'], 'b']);
+
+  g = table({ a: ['laser'], b: [], c: [] }, ['siam', 'bath', 'bath']); // โดนโบ้ยมา 2 เทิร์น ใช้ไปแค่เทิร์นเดียว
+  g.turnsLeft = 2;
+  onStage(g, 'a', 'laser', [0.5]);
+  g.tick();
+  assert.deepEqual([g.hand('b'), g.turn, g.turnsLeft], [['siam'], 'a', 1]);
+});
+
+test('เลเซอร์แดง: คนที่โดนชี้เจอขัน ตกรอบเองหรือได้ซ่อนขันเอง', () => {
+  let g = table({ a: ['laser'], b: [], c: [] }, ['bath', 'siam', 'bath']);
+  onStage(g, 'a', 'laser', [0.99]);
+  g.tick();
+  assert.equal(g.splash.by, 'c');
+  g.tick();
+  assert.deepEqual([g.out, g.turn, g.phase, g.bathsInDeck()], [['c'], 'b', 'play', 1]);
+
+  const held = () => {
+    const t = table({ a: ['laser'], b: [], c: ['escape'] }, ['bath', 'siam', 'bath']);
+    onStage(t, 'a', 'laser', [0.99]);
+    t.tick();
+    t.tick();
+    assert.deepEqual([t.phase, t.turn, t.actor(), t.view('b').hider], ['hide', 'a', 'c', 'c']);
+    return t;
+  };
+  g = held();
+  assert.throws(() => g.hide('a', 0), RuleError);
+  g.hide('c', 0);
+  assert.deepEqual([g.turn, g.deck[0], g.bathsInDeck(), g.hider], ['b', 'bath', 2, null]);
+
+  g = held(); // คนเล่นออกไประหว่างที่เพื่อนซ่อนขัน
+  g.forfeit('a');
+  assert.deepEqual([g.phase, g.actor(), g.bathsInDeck()], ['hide', 'c', 0]);
+  g.tick();
+  assert.deepEqual([g.phase, g.turn, g.bathsInDeck()], ['play', 'b', 1]);
+
+  g = held(); // คนที่ถือขันอยู่ออกไปเอง
+  g.forfeit('c');
+  assert.deepEqual([g.phase, g.turn, g.hider, g.bathsInDeck()], ['play', 'b', null, 1]);
+
+  g = table({ a: ['laser'], b: [], c: [] }, ['siam', 'bath', 'bath']); // โดนชี้แล้วออกไปก่อนจั่ว
+  onStage(g, 'a', 'laser', [0.99]);
+  g.forfeit('c');
+  g.tick();
+  assert.deepEqual([g.phase, g.turn, g.deck.length], ['play', 'b', 2]);
+});
+
+test('แมวดีดตีสาม: ส่งการ์ดทั้งมือให้คนถัดไปตามทิศ แล้วยังเป็นตาเดิม', () => {
+  for (const [dir, want] of [[1, [['manee'], ['siam'], ['korat', 'korat']]], [-1, [['korat', 'korat'], ['manee'], ['siam']]]]) {
+    const g = table({ a: ['siam', 'zoom'], b: ['korat', 'korat'], c: ['manee'] }, ['siam', 'bath', 'bath']);
+    g.dir = dir;
+    onStage(g, 'a', 'zoom');
+    g.tick();
+    assert.deepEqual([g.hand('a'), g.hand('b'), g.hand('c')], want);
+    assert.deepEqual([g.turn, g.phase, g.turnsLeft], ['a', 'play', 1]);
+    assert.equal(g.drainEvents().find((e) => e.t === 'zoom').only.b.from, dir > 0 ? 'a' : 'c');
+  }
+});
+
+test('แมวดีดตีสาม: ได้ขันที่ซุกไว้พร้อมกันหลายคน โดนทีละคนจนครบ แล้วกลับมาตาเดิม', () => {
+  const make = () => {
+    const g = new Game(['a', 'b', 'c', 'd', 'e'], { extras: EXTRAS, rand: seeded(3) });
+    Object.assign(g, {
+      order: ['a', 'b', 'c', 'd', 'e'], turn: 'a', events: [], deck: ['siam', 'bath'],
+      hands: { a: ['zoom', 'bath'], b: ['escape', 'bath', 'bath'], c: ['siam'], d: [], e: ['stash', 'siam'] },
+    });
+    return g;
+  };
+  // a -> b ได้ขัน 1, b -> c ได้ขัน 2 (โดนทีเดียว อีกใบหล่นเข้ากอง) พร้อมหนีทันของ b
+  const g = make();
+  onStage(g, 'a', 'zoom');
+  g.tick();
+  assert.deepEqual([g.phase, g.splash.by, g.splash.from, g.splash.saved], ['splash', 'b', 'a', false]);
+  g.tick();
+  assert.deepEqual([g.out, g.phase, g.splash.by, g.splash.from, g.splash.saved], [['b'], 'splash', 'c', 'b', true]);
+  g.tick();
+  assert.deepEqual([g.phase, g.actor(), g.view('c').stay], ['hide', 'c', true]);
+  g.hide('c', 0);
+  assert.deepEqual([g.phase, g.turn, g.turnsLeft, g.stay, g.bathsInDeck(), g.alive.length], ['play', 'a', 1, false, 3, 4]);
+
+  // คนเล่นการ์ดเองตกรอบ: ที่เหลือโดนต่อจนครบ แล้วไปตาคนถัดไป
+  const h = make();
+  Object.assign(h.hands, { a: ['zoom'], b: ['bath'], c: ['siam'], d: ['siam'], e: ['bath', 'bath'] });
+  onStage(h, 'a', 'zoom');
+  h.tick();
+  assert.equal(h.splash.by, 'a');
+  h.tick();
+  assert.deepEqual([h.out, h.splash.by], [['a'], 'c']);
+  h.tick();
+  assert.deepEqual([h.out, h.phase, h.turn, h.bathsInDeck()], [['a', 'c'], 'play', 'b', 2]);
+});
+
+test('กล่องพัสดุ: ทุกคนที่มีการ์ดได้ของคนอื่น จำนวนเท่าเดิม และรู้เฉพาะของตัวเอง', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const g = table({ a: ['parcel', 'siam'], b: ['korat'], c: ['manee'] }, ['siam', 'bath', 'bath']);
+    g.rand = seeded(seed);
+    onStage(g, 'a', 'parcel');
+    g.tick();
+    const now = [g.hand('a'), g.hand('b'), g.hand('c')];
+    assert.ok(now.every((h) => h.length === 1));
+    assert.ok(now[0][0] !== 'siam' && now[1][0] !== 'korat' && now[2][0] !== 'manee');
+    assert.deepEqual([g.turn, g.phase], ['a', 'play']);
+    const ev = g.drainEvents().find((e) => e.t === 'parcel');
+    assert.deepEqual(ev.only.b, { card: now[1][0], gave: 'korat' });
+    assert.ok(!('card' in ev) && ev.n === 3);
+  }
+  const alone = table({ a: ['parcel', 'siam'], b: [], c: [] }, ['siam', 'bath', 'bath']);
+  assert.throws(() => alone.play('a', { card: 'parcel' }), RuleError);
+  assert.deepEqual(alone.hand('a'), ['parcel', 'siam']);
+});
+
+test('กล่องพัสดุ: ได้ขันที่เพื่อนซุกไว้ก็โดน แล้วยังเป็นตาเดิม', () => {
+  const g = table({ a: ['parcel', 'siam'], b: ['bath'], c: [] }, ['siam', 'bath']);
+  onStage(g, 'a', 'parcel');
+  g.tick();
+  assert.deepEqual([g.splash.by, g.splash.from, g.hand('b')], ['a', 'b', ['siam']]);
+  g.tick();
+  assert.deepEqual([g.out, g.turn, g.phase, g.bathsInDeck()], [['a'], 'b', 'play', 1]);
+
+  const h = table({ a: ['parcel', 'bath'], b: ['stash'], c: [] }, ['siam', 'bath']);
+  onStage(h, 'a', 'parcel');
+  h.tick();
+  assert.deepEqual([h.splash.by, h.splash.kept, h.hand('a')], ['b', false, ['stash']]); // ซุกขันของ b เพิ่งถูกส่งไปให้ a
+  h.tick();
+  assert.deepEqual([h.out, h.turn, h.phase], [['b'], 'a', 'play']);
 });

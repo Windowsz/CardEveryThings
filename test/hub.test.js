@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
+import { EXTRAS } from '../public/shared/cards.js';
 import { Hub, MemoryStore } from '../public/shared/hub.js';
 import { command, createRoom, disconnect, join } from '../public/shared/room.js';
 
@@ -316,6 +317,26 @@ test('การ์ดเสริม: ปิดไว้ก่อน หัว�
   for (const name of ['ก', 'ข']) join(old, { name, avatar: 0 }, 1);
   command(old, old.hostId, { type: 'start' }, 2);
   assert.deepEqual(old.game.extras, []);
+});
+
+test('การ์ดเสริมที่ต้องลุ้น: เปิดทุกใบแล้วบอทเล่นจนจบเกม เกมเดินต่อเองทุกครั้ง และไม่หลุดการ์ดของคนอื่น', async () => {
+  const { clients } = await room(1);
+  const [me] = clients;
+  for (let i = 0; i < 9; i++) await me.send({ type: 'bot' });
+  await me.send({ type: 'settings', length: 'quick', turnSecs: 15, ...Object.fromEntries(EXTRAS.map((t) => [t, true])) });
+  const kinds = new Set();
+  const want = ['orange', 'laser', 'zoom', 'parcel'];
+  for (let round = 0; round < 12 && !want.every((t) => kinds.has(t)); round++) {
+    await me.send({ type: 'start' });
+    for (let i = 0; i < 2500 && me.state.game.phase !== 'over'; i++) await pass(1000);
+    assert.equal(me.state.game.phase, 'over');
+    for (const e of me.inbox.flatMap((m) => m.events ?? [])) {
+      if (e.t === 'show') kinds.add(e.kind);
+      assert.ok(!('only' in e) || e.only === null || e.only === undefined, e.t);
+    }
+    me.inbox = [];
+  }
+  assert.deepEqual(want.filter((t) => !kinds.has(t)), []);
 });
 
 test('ไดร์เป่าขนใช้กับเพื่อนที่หลุดอยู่ไม่ได้ และบอทเล่นการ์ดเสริมจนจบเกม', async () => {

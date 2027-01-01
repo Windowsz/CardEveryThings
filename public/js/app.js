@@ -1,6 +1,6 @@
 import { CARDS, EMOTES, EXTRAS, LENGTHS, MAX_PLAYERS, MIN_PLAYERS, TURN_SECS, typesWith } from '../shared/cards.js';
 import { cleanLook, parseLook, PART_KEYS, PARTS, randomLook } from '../shared/looks.js';
-import { CARD_COLOR, cardArt, catFace, hero, LOOK_ART, sprite } from './art.js';
+import { CARD_COLOR, cardArt, catFace, goofyFace, hero, LOOK_ART, sprite } from './art.js';
 import { LocalNet, OnlineNet } from './net.js';
 import { NEWS, unseen } from './news.js';
 import { seatRing } from './ring.js';
@@ -62,7 +62,8 @@ const cardName = (t) => CARDS[t].name;
 // ในประโยคเรียกว่า "ขัน" ส่วนชื่อบนหน้าการ์ดคือ "อาบน้ำ!"
 const itemName = (t) => (t === 'bath' ? 'ขัน' : cardName(t));
 /** ตอนนี้เกมรอใครกดอยู่ */
-const waitingFor = (g) => (g?.phase === 'favor' ? g.favor.target : g?.phase === 'over' ? null : g?.turn);
+const hiderOf = (g) => g.hider ?? g.turn; // คนที่กำลังซ่อนขัน ปกติคือเจ้าของเทิร์น แต่อาจเป็นคนที่โดนเลเซอร์หรือได้ขันจากเพื่อน
+const waitingFor = (g) => (g?.phase === 'favor' ? g.favor.target : g?.phase === 'hide' ? hiderOf(g) : g?.phase === 'over' ? null : g?.turn);
 const isHost = () => S.host === S.you;
 const isLocal = () => net instanceof LocalNet;
 const countOf = (t) => S.game.hand.filter((c) => c === t).length;
@@ -480,6 +481,24 @@ function react(ev) {
       say(`${sp(ev.to)}ออกไปแล้ว ไดร์เป่าขนกลับเข้ามือ${sp(ev.by)}`);
       if (mine) toast(`${nameOf(ev.to)} ออกไปแล้ว ได้ไดร์เป่าขนคืน`);
       break;
+    case 'show':
+      showFx(ev);
+      break;
+    case 'laser':
+      say(`เลเซอร์แดงหยุดที่${sp(ev.to).trimEnd()} เลยต้องเป็นคนจั่ว`);
+      break;
+    case 'orange':
+      say(`แมวส้ม${{ peek: 'ไปแอบส่องกองมาให้', steal: 'ไปคาบการ์ดเพื่อนมาให้', sleep: 'นอนทับกอง ไม่ต้องจั่ว', more: 'ป่วน จั่วเพิ่ม 1 ใบ' }[ev.got]}`);
+      break;
+    case 'zoom':
+      say('ทุกคนส่งการ์ดทั้งมือให้คนถัดไป');
+      if (ev.from && S.game.phase !== 'splash') toast(S.game.hand.length ? `การ์ดมือนี้มาจาก ${nameOf(ev.from)}` : `${nameOf(ev.from)} ไม่มีการ์ดส่งมาให้`);
+      break;
+    case 'parcel':
+      if (ev.card && ev.card !== 'bath' && S.game.phase !== 'splash') flash(ev.card, 'ได้จากกล่อง');
+      if (ev.gave === 'bath') toast('ขันที่คุณซุกไว้ ไปอยู่กับคนอื่นแล้ว!');
+      say(ev.card ? `คุณใส่${itemName(ev.gave)}ลงกล่อง ได้${itemName(ev.card)}` : ev.n ? 'กล่องพัสดุแจกการ์ดคืนครบแล้ว' : 'กล่องพัสดุว่างเปล่า');
+      break;
     case 'hidden':
       say(`${by}แอบซ่อนขันไว้ในกองแล้ว`);
       break;
@@ -575,6 +594,10 @@ function saveLook() {
 const EXTRA_HINT = {
   stash: 'เจอขันแล้วเก็บไว้ในมือได้ ใครมาหยิบไปโดนแทน',
   dryer: 'เป่าเพื่อนที่เปียกให้กลับมาเล่น แต่ขันเพิ่ม 1 ใบ',
+  orange: 'สุ่มว่าจะช่วยหรือจะป่วน เอาแน่เอานอนไม่ได้',
+  laser: 'จุดแดงหยุดที่ใคร คนนั้นต้องจั่วแทน',
+  zoom: 'ทุกคนส่งการ์ดทั้งมือให้คนถัดไป',
+  parcel: 'สุ่มการ์ดทุกคนใส่กล่อง เขย่าแล้วแจกคืน',
 };
 
 function lobbyHtml() {
@@ -648,6 +671,7 @@ function render() {
   patch($('#cats'), catsHtml());
   patch($('#piles'), pilesHtml());
   patch($('#feed'), feedHtml());
+  $('.center').classList.toggle('away', ['zoom', 'parcel'].includes(S.game.show?.kind)); // เว้นกลางโต๊ะให้ภาพ จะได้ไม่ทับกัน
   patch($('#shout'), shoutHtml());
   patch($('#panel'), panelHtml());
   patch($('#hand'), handHtml());
@@ -657,7 +681,7 @@ function render() {
 let timerKey = '';
 function renderTimer() {
   const { game: g, total } = S;
-  const ticking = !['over', 'splash'].includes(g.phase);
+  const ticking = !['over', 'show', 'splash'].includes(g.phase);
   const left = Math.max(0, deadline - performance.now());
   // เริ่มแถบเวลาใหม่เฉพาะตอนที่กำหนดเวลาเปลี่ยนจริง ไม่ใช่ทุกครั้งที่มีข้อความเข้า
   const key = ticking ? `${g.stamp}:${Math.round(deadline / 1500)}` : 'none';
@@ -755,6 +779,15 @@ function panelHtml() {
       can ? btn('nope', label, { cls: 'main' }) : '');
   }
 
+  if (g.phase === 'show') {
+    return box(...{
+      orange: ['แมวส้มกำลังคิดว่าจะทำอะไร', 'ผลออกมาแบบสุ่ม ลุ้นเอา'],
+      laser: ['เลเซอร์แดงกำลังวิ่ง!', 'หยุดที่ใคร คนนั้นต้องจั่ว'],
+      zoom: ['ตีสามแล้ว แมวดีด!', 'ทุกคนส่งการ์ดทั้งมือให้คนถัดไป'],
+      parcel: ['กำลังเขย่ากล่องพัสดุ', 'สุ่มการ์ดมาคนละใบ แล้วแจกคืน'],
+    }[g.show.kind]);
+  }
+
   if (g.phase === 'splash') return box(`${sub(g.splash.by)}${g.splash.from ? 'เจอขันที่ซุกไว้!' : 'จั่วเจอขัน!'}`);
 
   if (g.phase === 'favor') {
@@ -777,7 +810,7 @@ function panelHtml() {
   }
 
   if (g.phase === 'hide') {
-    if (!mine) return box(`${name(g.turn)} กำลังเอาขันไปซ่อนในกอง`, 'ไม่มีใครรู้ว่าซ่อนไว้ตรงไหน');
+    if (hiderOf(g) !== S.you) return box(`${name(hiderOf(g))} กำลังเอาขันไปซ่อนในกอง`, 'ไม่มีใครรู้ว่าซ่อนไว้ตรงไหน');
     const quick = [[0, 'บนสุด'], [1, 'ใบที่ 2'], [g.deck, 'ล่างสุด']].filter(([p], i, all) => p <= g.deck && all.findIndex(([q]) => q === p) === i);
     return `<h2>หนีทัน! เอาขันไปซ่อนตรงไหนดี</h2>
       <div class="hide"><input type="range" id="hidepos" min="0" max="${g.deck}" value="${ui.hidePos}" aria-label="ตำแหน่งที่ซ่อนขัน"><output id="hidelabel">${hideLabel()}</output></div>
@@ -806,8 +839,8 @@ function panelHtml() {
 
   if (mine) {
     const kinds = playable(g.hand).length;
-    const title = g.sub ? 'คุณแห้งแล้ว กลับมาเล่นต่อเลย!' : g.turnsLeft > 1 ? `โดน ×${g.turnsLeft} ต้องเล่น ${g.turnsLeft} รอบ` : g.passed ? 'ยังเป็นตาคุณ เหลืออีก 1 รอบ' : 'ตาคุณแล้ว';
-    const notes = [S.roster[g.sub] ? `${subject(g.sub)}เป่าขนให้ ถึงตาคุณเลย` : '', S.roster[g.passed] ? `เพราะ${sp(g.passed)}ส่งตามาให้` : '', spyNote(g.spy)].filter(Boolean);
+    const title = g.spun && g.turnsLeft > 1 ? `ต้องจั่ว ${g.turnsLeft} ใบ` : g.sub ? 'คุณแห้งแล้ว กลับมาเล่นต่อเลย!' : g.turnsLeft > 1 ? `โดน ×${g.turnsLeft} ต้องเล่น ${g.turnsLeft} รอบ` : g.passed || g.spun ? 'ยังเป็นตาคุณ เหลืออีก 1 รอบ' : 'ตาคุณแล้ว';
+    const notes = [S.roster[g.sub] ? `${subject(g.sub)}เป่าขนให้ ถึงตาคุณเลย` : '', S.roster[g.passed] ? `เพราะ${sp(g.passed)}ส่งตามาให้` : '', g.spun ? 'แมวส้มป่วน เลยต้องจั่วเพิ่ม' : '', spyNote(g.spy)].filter(Boolean);
     return box(title, esc(notes.join(' ').trim()) || 'แตะการ์ดเพื่อเล่นกี่ใบก็ได้ แล้วจั่วเพื่อจบเทิร์น',
       btn('draw', 'จั่วการ์ด', { cls: 'main' }) + (kinds >= 5 && g.discard.length ? btn('five', 'ใช้ชุด 5 แบบ') : ''));
   }
@@ -827,7 +860,12 @@ function spyNote(spy) {
   return spy.gone >= spy.cards.length ? 'ใบที่ส่องไว้ถูกจั่วไปหมดแล้ว' : '';
 }
 
-const hideLabel = () => (ui.hidePos === 0 ? (S.game.turnsLeft > 1 ? 'บนสุด แต่คุณต้องจั่วอีก ระวังเจอเอง' : 'บนสุด คนต่อไปเจอแน่') : ui.hidePos >= S.game.deck ? 'ล่างสุดของกอง' : `ใบที่ ${ui.hidePos + 1} จากบน`);
+/** ซ่อนขันเสร็จแล้วใครต้องจั่วต่อ */
+function drawsNext({ turn, next, stay, turnsLeft, players }) {
+  return (stay || turnsLeft > 1) && players.find((p) => p.id === turn).alive ? turn : next;
+}
+const hideTop = (g) => (drawsNext(g) !== S.you ? 'บนสุด คนต่อไปเจอแน่' : g.turn === S.you ? 'บนสุด แต่คุณต้องจั่วอีก ระวังเจอเอง' : 'บนสุด แต่ตาต่อไปคือคุณ ระวังเจอเอง');
+const hideLabel = () => (ui.hidePos === 0 ? hideTop(S.game) : ui.hidePos >= S.game.deck ? 'ล่างสุดของกอง' : `ใบที่ ${ui.hidePos + 1} จากบน`);
 
 /** การ์ดแบบต่างๆ ในมือที่เล่นได้ ไม่นับขันที่ซุกไว้ */
 const playable = (hand) => [...new Set(hand)].filter((t) => t !== 'bath');
@@ -970,6 +1008,89 @@ function reviveFx({ by, to }) {
   fx(`<div class="revive"><div class="blow">${catFace(avatar, true, 'face damp')}${catFace(avatar, false, 'face fluffy')}<svg class="blower" aria-hidden="true"><use href="#blower"/></svg></div>
     <p>${esc(`${subject(by)}เป่าขนให้${sp(to)}`)}</p><h2>${esc(subject(to))}กลับมาแล้ว!</h2></div>`, 2700);
   sfx.play('safe');
+}
+
+// ---------- การ์ดที่ต้องลุ้นพร้อมกันทั้งวง (เวลารวมอยู่ใน SHOW_MS ของ room.js) ----------
+
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const middle = (el) => {
+  const r = el?.getBoundingClientRect();
+  return r && [r.left + r.width / 2, r.top + r.height / 2];
+};
+const seatAt = (id) => middle($(`#cats [data-id="${id}"] .ring`));
+/** ฉากเต็มจอพร้อมข้อความ */
+const skit = (art, title, ms, cls = '') => fx(`<div class="skit ${cls}" style="animation-duration:${ms}ms">${art}<h2>${esc(title)}</h2></div>`, ms);
+/** ภาพกลางโต๊ะ ขนาดพอดีที่ว่างในวง ไม่ล้นไปทับแมว */
+function prop(id, ms) {
+  const { left, top, width, height } = $('.center').getBoundingClientRect();
+  const size = Math.min(150, width * 0.9, height);
+  fx(`<svg class="prop ${id}" aria-hidden="true" style="left:${left + width / 2 - size / 2}px;top:${top + height / 2 - size / 2}px;width:${size}px;height:${size}px"><use href="#${id}"/></svg>`, ms);
+}
+
+/** การ์ดใบเล็กบินจากจุดหนึ่งไปอีกจุด */
+function fly(from, to, delay, ms = 620) {
+  if (!from || !to || still()) return;
+  const at = ([x, y], size) => `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${size})`;
+  fx('<i class="mini"></i>', delay + ms).animate([
+    { transform: at(from, 0.4), opacity: 0 }, { transform: at(from, 1), opacity: 1, offset: 0.15 },
+    { transform: at(to, 1), opacity: 1, offset: 0.85 }, { transform: at(to, 0.4), opacity: 0 },
+  ], { duration: ms, delay, easing: 'ease-in-out', fill: 'both' });
+}
+
+function showFx(ev) {
+  const { players, dir } = S.game;
+  const i = players.findIndex((p) => p.id === ev.by);
+  const ring = players.map((_, k) => players[(i + k * dir + players.length) % players.length]).filter((p) => p.alive);
+  ({ orange: orangeFx, laser: laserFx, zoom: zoomFx, parcel: parcelFx })[ev.kind](ev, ring);
+}
+
+function orangeFx({ by, to, got }) {
+  const what = {
+    peek: `แอบส่องกองมาให้${sp(by)}`, steal: `ไปคาบการ์ดของ${sp(to)}มา!`, sleep: 'นอนทับกอง ไม่ต้องจั่ว!', more: `ป่วน! ${subject(by)}ต้องจั่วเพิ่ม`,
+  }[got];
+  skit(goofyFace(), what.replace(/\s+/g, ' ').trim(), 3000, 'think');
+  sfx.say(0, by);
+}
+
+/** จุดแดงวิ่งผ่านหน้าแมวทีละตัว เร็วแล้วค่อยๆ ช้าลงจนหยุด */
+function laserFx({ by, to }, ring) {
+  const ids = ring.map((p) => p.id);
+  const hops = Math.max(1, Math.round(16 / ids.length)) * ids.length + ids.indexOf(to);
+  // ชี้ที่หน้าผาก จะได้ไม่บังตา
+  const size = $('#cats .ring')?.offsetHeight ?? 64;
+  const stops = Array.from({ length: hops + 1 }, (_, k) => seatAt(ids[k % ids.length])).map((p) => p && [p[0], p[1] - size * 0.24]);
+  const run = still() ? 1 : 2900;
+  if (stops.every(Boolean)) {
+    fx(`<i class="beam" style="--s:${Math.min(18, size * 0.24)}px"></i>`, 4400).animate(
+      stops.map(([x, y], k) => ({ transform: `translate(${x}px, ${y}px)`, offset: 1 - (1 - k / hops) ** (1 / 2.4) })),
+      { duration: run, fill: 'both' },
+    );
+  }
+  setTimeout(() => {
+    if (S?.game?.show?.kind !== 'laser') return;
+    skit(`<div class="zapped">${catFace(who(to).avatar)}<i class="beam"></i></div>`, to === by ? `วนกลับมาโดน${sp(to)}เอง!` : `${subject(to)}ต้องจั่วแทน${sp(by).trimEnd()}!`, 1400);
+    sfx.play('nope');
+    if (to === S.you) navigator.vibrate?.([120, 60, 120]);
+  }, run + 100);
+}
+
+function zoomFx(_, ring) {
+  prop('dash', 2400);
+  ring.forEach((p, i) => {
+    for (let k = 0; k < Math.min(3, p.count); k++) fly(seatAt(p.id), seatAt(ring[(i + 1) % ring.length].id), 900 + k * 160, 800);
+  });
+  for (const ms of [900, 1100, 1300]) setTimeout(() => sfx.play('draw'), ms);
+}
+
+function parcelFx(_, ring) {
+  const inBox = middle($('.center'));
+  const givers = ring.filter((p) => p.count);
+  prop('box', 2900);
+  for (const p of givers) {
+    fly(seatAt(p.id), inBox, 100);
+    fly(inBox, seatAt(p.id), 2100);
+  }
+  for (const ms of [200, 2200]) setTimeout(() => sfx.play('draw'), ms);
 }
 
 function bubble(id, text, cls = '') {
