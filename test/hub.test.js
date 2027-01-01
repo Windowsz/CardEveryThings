@@ -254,40 +254,57 @@ test('แต่งแมว: เห็นทันทีในห้องรอ
   }
 });
 
-test('รีเกม: หัวห้องเริ่มใหม่กลางเกมได้ คนที่รออยู่ได้เล่นด้วย คนอื่นได้แค่ขอ', async () => {
-  const { clients } = await room(2);
-  const [host, friend] = clients;
+test('รีเกม: หัวห้องพาทุกคนกลับห้องรอกลางเกมได้ คนที่หลุดกลับมาทันได้เล่นด้วย คนอื่นได้แค่ขอ', async () => {
+  const { clients } = await room(3);
+  const [host, friend, dropped] = clients;
   await host.send({ type: 'start' });
   const late = new Client(host.hub);
   await late.send({ type: 'join', code: host.me.code, name: 'มาทีหลัง' });
   await flush();
-  assert.equal(host.state.game.players.length, 2);
+  assert.equal(host.state.game.players.length, 3);
 
-  await late.send({ type: 'start', force: true });
+  await late.send({ type: 'lobby', force: true });
   assert.match(late.error.msg, /หัวห้อง/);
-  await host.send({ type: 'start' });
-  assert.match(host.error.msg, /รอเกมนี้จบก่อน/); // ไม่ได้ตั้งใจรี เกมต้องไม่หาย
+  for (const msg of [{ type: 'lobby' }, { type: 'start' }, { type: 'start', force: true }]) {
+    host.error = null;
+    await host.send(msg);
+    assert.match(host.error.msg, /รอเกมนี้จบก่อน/); // ไม่ได้ตั้งใจรี เกมต้องไม่หาย
+  }
 
   await late.send({ type: 'ask' });
   await flush();
-  const asked = (c) => c.inbox.flatMap((m) => m.events ?? []).filter((ev) => ev.t === 'ask');
-  assert.deepEqual(asked(host), [{ t: 'ask', by: late.me.id }]);
+  const got = (c, t) => c.inbox.flatMap((m) => m.events ?? []).filter((ev) => ev.t === t);
+  assert.deepEqual(got(host, 'ask'), [{ t: 'ask', by: late.me.id }]);
   await late.send({ type: 'ask' });
   assert.match(late.error.msg, /ขอไปแล้ว/);
-  assert.equal(asked(friend).length, 1);
+  assert.equal(got(friend, 'ask').length, 1);
 
+  await dropped.drop(); // หลุดไปนานจนเกือบโดนเอาออก แล้วหัวห้องรี
+  await pass(4 * 60_000, 5000);
+  if (host.state.game.phase === 'over') await host.send({ type: 'start' });
   const old = host.state.game.stamp;
-  await host.send({ type: 'start', force: true });
+  await host.send({ type: 'lobby', force: true });
   await flush();
   for (const c of [host, friend, late]) {
-    assert.equal(c.state.game.players.length, 3);
+    assert.equal(c.state.game, null);
+    assert.deepEqual(got(c, 'reset'), [{ t: 'reset', by: host.me.id }]);
+  }
+  await pass(3 * 60_000, 5000); // ไม่มีอะไรเดินต่อเองในห้องรอ และที่นั่งคนหลุดยังอยู่
+  assert.equal(host.state.game, null);
+  assert.equal(host.state.members.find((m) => m.id === dropped.me.id).online, false);
+  const back = new Client(host.hub);
+  await back.send({ type: 'join', code: host.me.code, token: dropped.me.token, resume: true, name: 'คน2' });
+  assert.equal(back.me.id, dropped.me.id);
+
+  await host.send({ type: 'start' });
+  await flush();
+  for (const c of [host, friend, late, back]) {
+    assert.equal(c.state.game.players.length, 4);
     assert.equal(c.state.game.phase, 'play');
     assert.equal(c.state.game.hand.length, 8);
-    assert.ok(c.state.game.stamp > old);
-    assert.equal(c.state.members.reduce((sum, m) => sum + m.wins, 0), 0);
   }
   // กดจั่วค้างมาจากเกมเก่า ต้องไม่มีผลกับเกมใหม่
-  const turn = [host, friend, late].find((c) => c.state.you === c.state.game.turn);
+  const turn = [host, friend, late, back].find((c) => c.state.you === c.state.game.turn);
   const { deck } = host.state.game;
   await turn.send({ type: 'act', stamp: old, a: 'draw' });
   await flush();

@@ -221,9 +221,9 @@ export function command(room, id, msg, now) {
       me.asked = now;
       room.events.push({ t: 'ask', by: id, only: null });
       break;
-    case 'start': { // force = รีเกม ทิ้งเกมที่เล่นค้างอยู่
+    case 'start': {
       hostOnly();
-      if (!msg.force) betweenGames();
+      betweenGames();
       const ready = room.members.filter((m) => m.online);
       if (ready.length < MIN_PLAYERS) throw new RuleError('ต้องมีอย่างน้อย 2 คน ชวนเพื่อนหรือเพิ่มบอทก่อนนะ');
       const extras = EXTRAS.filter((t) => room.settings[t]);
@@ -237,9 +237,13 @@ export function command(room, id, msg, now) {
       room.bots = { stamp: 0, plan: [], memo: {}, played: {} };
       break;
     }
-    case 'lobby':
+    case 'lobby': // force = รีเกม ทิ้งเกมที่เล่นค้างอยู่ แล้วไปรอคนครบในห้องรอก่อน
       hostOnly();
-      betweenGames();
+      if (!msg.force) betweenGames();
+      if (inGame(room)) {
+        for (const m of humans(room)) if (!m.online) m.seen = now; // คนที่หลุดอยู่ได้เวลากลับมานั่งที่เดิม
+        room.events.push({ t: 'reset', by: id, only: null });
+      }
       room.game = null;
       break;
     case 'settings':

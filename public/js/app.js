@@ -285,13 +285,14 @@ document.addEventListener('visibilitychange', () => {
 
 let spyAt = 0; // เคยเปิดหน้าส่องการ์ดครั้งไหนให้ดูไปแล้ว
 let arranging;
+let lobbyAt = -Infinity; // กลับมาห้องรอจากเกมเมื่อไหร่
 function update(next) {
   const prev = S;
   S = next;
   const g = S.game;
   deadline = performance.now() + S.left;
-  if (S.events.some((ev) => ev.t === 'start')) {
-    // อาจเป็นการรีกลางเกม ของที่เลือกค้างไว้จากเกมเก่าทิ้งให้หมด
+  if (S.events.some((ev) => ev.t === 'start') || (prev?.game && !g)) {
+    // เกมเก่าจบไปแล้ว หรือหัวห้องรีกลางเกม ของที่เลือกค้างไว้ทิ้งให้หมด
     ui.sel = ui.aim = null;
     ui.asked = [];
     clearTimeout(arranging);
@@ -312,6 +313,7 @@ function update(next) {
   const spy = g?.spy;
   const valid = spy && !spy.gone && !spy.why;
   if (sheet?.spy && !valid) closeSheet(); // กองเปลี่ยนแล้ว อย่าค้างของเก่าไว้ให้เข้าใจผิด
+  if (prev?.game && !g) lobbyAt = performance.now();
   show(g ? 'game' : 'lobby');
   if (g) setWater(g.phase === 'over' ? 0.12 : 0.1 + 0.72 * (g.baths / Math.max(1, g.deck)));
   else setWater(0.16);
@@ -403,6 +405,8 @@ function react(ev) {
         render();
       }
       return toast(`${nameOf(ev.by)} อยากรีเกม เริ่มใหม่พร้อมกัน`);
+    case 'reset':
+      return mine || toast(`${by}รีเกม กลับมาห้องรอก่อน`);
     case 'start':
       feed = [];
       say(`เริ่มเกม ${by}เล่นก่อน`);
@@ -659,13 +663,12 @@ function queueHtml() {
   return `${S.game.phase === 'over' ? '' : link('reset', 'รีเกม', ui.asked.length ? 'asked' : '')}${n ? link('queue', `รออยู่ ${n} คน`) : ''}`;
 }
 function resetHtml() {
-  const n = waiters().length;
   if (!isHost()) {
     const host = esc(nameOf(S.host));
     return `<h2>อยากรีเกมไหม</h2><p>คนที่กดรีได้คือหัวห้อง ตอนนี้คือ ${host}</p>${btn('ask', `ขอให้ ${host} รีเกม`, { cls: 'main' })}`;
   }
-  return `<h2>รีเกมไหม</h2>${ui.asked.length ? `<p><b>${esc(ui.asked.join(', '))}</b> ขอให้รี</p>` : ''}<p>เกมนี้จะจบทันทีและไม่นับผล${n ? ` คนที่รออยู่ ${n} คนได้เล่นด้วย` : ''}</p>
-    <div class="row">${btn('restart', 'เริ่มเกมใหม่เลย', { cls: 'main' })}${btn('close', 'เล่นต่อ')}</div>`;
+  return `<h2>รีเกมไหม</h2>${ui.asked.length ? `<p><b>${esc(ui.asked.join(', '))}</b> ขอให้รี</p>` : ''}<p>เกมนี้จะจบทันทีและไม่นับผล ทุกคนกลับไปห้องรอ ครบแล้วค่อยกดเริ่มเกม</p>
+    <div class="row">${btn('restart', 'กลับห้องรอ', { cls: 'main' })}${btn('close', 'เล่นต่อ')}</div>`;
 }
 const waitersHtml = () => waiters().map((m) => `<li>${catFace(m.avatar)}<b>${esc(m.name)}</b><small>${
   [m.id === S.you && 'คุณ', m.id === S.host && 'หัวห้อง'].filter(Boolean).join(', ')}</small></li>`).join('');
@@ -1187,7 +1190,10 @@ const DO = {
     const [key, value] = arg.split(':');
     net.send({ type: 'settings', [key]: key === 'turnSecs' ? Number(value) : EXTRAS.includes(key) ? value === 'true' : value });
   },
-  start: () => net.send({ type: 'start' }),
+  start() {
+    // ปุ่มเริ่มเกมอยู่ตรงที่เดียวกับปุ่มกลับห้องรอ เผลอแตะเบิ้ลต้องไม่เริ่มเกมเลย
+    if (performance.now() - lobbyAt > 800) net.send({ type: 'start' });
+  },
   lobby: () => net.send({ type: 'lobby' }),
   reset: () => openSheet(resetHtml(), { reset: true }),
   ask() {
@@ -1195,7 +1201,7 @@ const DO = {
     closeSheet();
   },
   restart() {
-    net.send({ type: 'start', force: true });
+    net.send({ type: 'lobby', force: true });
     closeSheet();
   },
 
