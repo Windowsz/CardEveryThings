@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ลองไมค์ CardEveryThings</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f7bfcb">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/mic/mic.css">
+</head>
+<body>
+<main class="mic">
+  <header>
+    <h1>ลองไมค์</h1>
+    <p>ดูว่าเครื่องนี้ฟังภาษาไทยแล้วจับคำห้ามพูดได้แค่ไหน</p>
+  </header>
+
+  <form class="card-box" id="form" autocomplete="off">
+    <label for="word">คำห้ามพูด</label>
+    <input id="word" maxlength="20" value="กาแฟ" enterkeyhint="done">
+    <button class="btn main" id="go">เริ่มฟัง</button>
+    <p class="fine">เสียงอาจถูกส่งไปให้ Google หรือ Apple แปลงเป็นข้อความ เว็บเราไม่เก็บทั้งเสียงและข้อความ</p>
+  </form>
+
+  <section class="card-box" id="live" aria-live="polite">
+    <h2 id="state">ยังไม่ได้เริ่ม</h2>
+    <p id="now"></p>
+  </section>
+
+  <section class="card-box">
+    <h2>ลองตามนี้</h2>
+    <ol>
+      <li>พูดประโยคที่มีคำว่า <b data-word></b> 5 ครั้ง ดูว่าโดนครบไหม</li>
+      <li>คุยเรื่องอื่นยาวๆ 1 นาที ดูว่าโดนทั้งที่ไม่ได้พูดไหม</li>
+      <li>ให้เพื่อนที่อยู่ห่างสัก 1 เมตรพูดคำว่า <b data-word></b> ดูว่าโดนแทนเราไหม</li>
+      <li>กดหยุด แล้วคัดลอกผลส่งมา</li>
+    </ol>
+  </section>
+
+  <section class="card-box" id="result" hidden>
+    <h2>ผล</h2>
+    <dl id="stats"></dl>
+    <button type="button" class="btn" id="copy">คัดลอกผล</button>
+    <p class="fine" id="copied">ผลมีข้อความที่เครื่องได้ยินติดไปด้วย</p>
+    <h3>ได้ยินว่า</h3>
+    <ul id="lines"></ul>
+  </section>
+</main>
+<script type="module" src="/mic/page.js"></script>
+</body>
+</html>

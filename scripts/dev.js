@@ -13,7 +13,8 @@ import { GAMES } from '../public/shared/games.js';
 import { REST_MS } from '../public/shared/room.js';
 
 const ROOT = fileURLToPath(new URL('../public', import.meta.url));
-const HOMES = ['/', ...Object.keys(GAMES).map((k) => `/${k}`)]; // เหมือน rewrites ใน vercel.json
+// เหมือน rewrites ใน vercel.json
+const PAGES = { '/': '/index.html', ...Object.fromEntries(Object.keys(GAMES).map((k) => [`/${k}`, '/index.html'])), '/mic': '/mic/index.html' };
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -32,7 +33,7 @@ export function startDev({ port = 3000, store, restMs = REST_MS } = {}) {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       return res.end(JSON.stringify({ ok: true, build: buildId() }));
     }
-    const file = path.join(ROOT, decodeURIComponent(HOMES.includes(pathname) ? '/index.html' : pathname));
+    const file = path.join(ROOT, decodeURIComponent(PAGES[pathname] ?? pathname));
     try {
       if (!file.startsWith(ROOT + path.sep)) throw new Error('outside');
       const body = await readFile(file);

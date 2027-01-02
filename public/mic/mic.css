@@ -1,0 +1,23 @@
+.mic { display: grid; gap: 14px; width: min(100%, 520px); margin: 0 auto; padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(28px + var(--safe-b)); }
+.mic header { text-align: center; }
+.mic h1 { font-size: 44px; line-height: 1.15; }
+.mic h2 { font-size: 24px; }
+.card-box { display: grid; gap: 8px; padding: 14px 16px 16px; border: 2.5px solid var(--ink); border-radius: 18px; background: var(--paper); }
+.card-box[hidden] { display: none; }
+.card-box label { font-weight: 700; }
+.card-box ol { display: grid; gap: 6px; padding-left: 22px; }
+.mic .btn { width: 100%; }
+.fine { color: var(--soft); font-size: 14px; }
+.mic input:disabled { opacity: 1; background: #f1eff3; }
+
+/* ความสูงคงที่ ข้อความที่เปลี่ยนตลอดจะได้ไม่ดันหน้าขึ้นลง */
+#live { align-content: start; height: 152px; overflow: hidden; }
+#live.hit { background: var(--red); color: #fff; }
+#now { display: flex; flex-direction: column; justify-content: flex-end; height: 78px; overflow: hidden; font-size: 18px; line-height: 26px; overflow-wrap: anywhere; }
+#now span { flex: none; margin-bottom: auto; } /* สั้นอยู่ชิดหัวข้อ ยาวเกินเห็นท้ายประโยค */
+mark { border-radius: 4px; background: var(--soap); color: var(--ink); }
+
+#stats { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; }
+#stats dd { font-weight: 700; text-align: right; }
+#lines { display: grid; gap: 6px; overflow-wrap: anywhere; }
+#lines li { padding-top: 6px; border-top: 2px solid #e8e6ea; }
