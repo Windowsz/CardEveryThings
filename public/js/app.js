@@ -495,7 +495,7 @@ function soundHtml() {
     <div class="segs" role="group" aria-label="${title}">${picks.map(([arg, label]) =>
       `<button type="button" class="seg" data-do="${action}" data-arg="${arg}" data-k="${action}${arg}" aria-pressed="${now === (arg === 'on')}" ${off ? 'disabled' : ''}>${label}</button>`).join('')}</div></div>`;
   return row('เสียงทั้งหมด', 'เสียงการ์ด เสียงแซว และเสียงเตือนถึงตา', 'muted', [['on', 'ปิด'], ['off', 'เปิด']], sfx.isMuted())
-    + row('แมวพูดชื่อการ์ด', 'ใครใช้ใบไหน แมวพูดชื่อใบนั้น เช่น “ตาทิพย์!” ยกเว้นซุกขัน', 'naming', [['off', 'ปิด'], ['on', 'เปิด']], sfx.isNaming(), sfx.isMuted());
+    + row('แมวพูดชื่อการ์ด', 'ใครใช้ใบไหน แมวพูดชื่อใบนั้น เช่น “ตา\u2060ทิพย์!” ยกเว้นซุก\u2060ขัน', 'naming', [['off', 'ปิด'], ['on', 'เปิด']], sfx.isNaming(), sfx.isMuted());
 }
 const waitersHtml = () => waiters().map((m) => `<li>${catFace(m.avatar)}<b>${esc(m.name)}</b><small>${
   [m.id === S.you && 'คุณ', m.id === S.host && 'หัวห้อง'].filter(Boolean).join(', ')}</small></li>`).join('');
