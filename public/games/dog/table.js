@@ -122,6 +122,7 @@ function react(ev, { by, mine: me_, say }) {
     case 'play':
       say(`${by}${playText(ev)}`);
       sfx.play('card');
+      sfx.call(parse(ev.card).face, ev.by);
       if (parse(ev.card).wild && !me_) toast(`${by}เปลี่ยนเป็นสี${SUITS[ev.suit].name}`);
       break;
     case 'draw':

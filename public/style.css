@@ -320,6 +320,11 @@ input::placeholder { color: #767a8c; }
 .waiters .face { flex: none; width: 48px; }
 .waiters b { min-width: 0; overflow-wrap: anywhere; }
 .waiters small { flex: none; margin-left: auto; }
+.options { display: grid; gap: 18px; padding: 6px 0; }
+.option { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; }
+.option p { font-size: 14px; line-height: 1.4; }
+.option b { display: block; font-size: 18px; }
+.option:has(:disabled) { opacity: .5; }
 .sheet .log { max-height: 50dvh; overflow-y: auto; list-style: none; padding: 0; }
 .spread { display: flex; justify-content: center; gap: 10px; padding: 6px 0; }
 .spread .card { --w: min(29vw, 124px); }

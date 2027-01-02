@@ -467,7 +467,7 @@ function lobbyHtml() {
 // ---------- โต๊ะเกม ----------
 
 const gameHtml = () => `<div class="game">
-  <header class="bar"><div class="spot"><span class="code" id="where"></span><span class="under" id="queue"></span></div><span class="tools"><span id="chat"></span><span id="mute"></span>${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
+  <header class="bar"><div class="spot"><span class="code" id="where"></span><span class="under" id="queue"></span></div><span class="tools"><span id="chat"></span><span id="sound"></span>${tool('help', 'วิธีเล่น')}${tool('leave', 'ออก')}</span></header>
   <section class="table" id="table"><div class="cats" id="cats"></div>
     <div class="center"><div class="piles" id="piles"></div><button type="button" class="feed" id="feed" data-do="log" aria-label="เปิดประวัติการเล่น"></button></div>
     <div class="shout" id="shout"></div></section>
@@ -489,6 +489,14 @@ function resetHtml() {
   return `<h2>รีเกมไหม</h2>${ui.asked.length ? `<p><b>${esc(ui.asked.join(', '))}</b> ขอให้รี</p>` : ''}<p>เกมนี้จะจบทันทีและไม่นับผล ทุกคนกลับไปห้องรอ ครบแล้วค่อยกดเริ่มเกม</p>
     <div class="row">${btn('restart', 'กลับห้องรอ', { cls: 'main' })}${btn('close', 'เล่นต่อ')}</div>`;
 }
+/** ตั้งค่าเสียงของเครื่องนี้ */
+function soundHtml() {
+  const row = (title, hint, action, picks, now, off = false) => `<div class="option"><p><b>${title}</b>${hint}</p>
+    <div class="segs" role="group" aria-label="${title}">${picks.map(([arg, label]) =>
+      `<button type="button" class="seg" data-do="${action}" data-arg="${arg}" data-k="${action}${arg}" aria-pressed="${now === (arg === 'on')}" ${off ? 'disabled' : ''}>${label}</button>`).join('')}</div></div>`;
+  return row('เสียงทั้งหมด', 'เสียงการ์ด เสียงแซว และเสียงเตือนถึงตา', 'muted', [['on', 'ปิด'], ['off', 'เปิด']], sfx.isMuted())
+    + row('แมวพูดชื่อการ์ด', 'ใครใช้ใบไหน แมวพูดชื่อใบนั้น เช่น “ตาทิพย์!” ยกเว้นซุกขัน', 'naming', [['off', 'ปิด'], ['on', 'เปิด']], sfx.isNaming(), sfx.isMuted());
+}
 const waitersHtml = () => waiters().map((m) => `<li>${catFace(m.avatar)}<b>${esc(m.name)}</b><small>${
   [m.id === S.you && 'คุณ', m.id === S.host && 'หัวห้อง'].filter(Boolean).join(', ')}</small></li>`).join('');
 
@@ -503,7 +511,7 @@ function render() {
   patch($('#queue'), queueHtml());
   if (sheet?.queue) patch($('#waiters'), waitersHtml());
   patch($('#chat'), chatTool());
-  patch($('#mute'), tool('mute', sfx.isMuted() ? 'เปิดเสียง' : 'ปิดเสียง'));
+  patch($('#sound'), tool('sound', sfx.isMuted() ? 'เสียงปิด' : 'เสียง'));
   patch($('#cats'), catsHtml());
   patch($('#piles'), S.game.phase === 'over' ? champHtml() : table().piles());
   patch($('#feed'), feedHtml());
@@ -663,9 +671,16 @@ const DO = {
     closeSheet();
   },
 
-  mute() {
-    sfx.toggleMute();
+  sound: () => openSheet(`<h2>เสียง</h2><div class="options" id="options">${soundHtml()}</div><p>ตั้งเฉพาะเครื่องนี้ เครื่องเพื่อนไม่เปลี่ยน</p>${btn('close', 'เสร็จแล้ว', { cls: 'main' })}`),
+  muted(arg) {
+    sfx.setMuted(arg === 'on');
+    patch($('#options'), soundHtml());
     render();
+  },
+  naming(arg) {
+    sfx.setNaming(arg === 'on');
+    patch($('#options'), soundHtml());
+    sfx.call('arrange', S.you); // ให้ฟังเลยว่าเป็นแบบไหน
   },
   chat() {
     unread = 0;

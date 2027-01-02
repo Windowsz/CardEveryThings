@@ -55,11 +55,13 @@ function react(ev, { by, mine, say }) {
     case 'play':
       say(`${by}${playText(ev)}`);
       sfx.play('card');
+      sfx.call(ev.kind, ev.by);
       break;
     case 'nope':
       say(`${by}เมินใส่${sp(ev.to)}`);
       bubble(ev.by, 'เมิน!');
       sfx.play('nope');
+      sfx.call('ignore', ev.by);
       break;
     case 'cancelled':
       say(`การ์ดของ${sp(ev.by)}ไม่มีผล`);
@@ -479,6 +481,7 @@ function splash({ by, saved, kept, from, other }) {
     <div class="victim"><svg class="pour" aria-hidden="true"><use href="#dipper"/></svg>${catFace(avatar, false, 'face dry')}${catFace(avatar, !saved, 'face after')}</div>
     <h2 class="then">${name}${kept ? 'ซุกขันไว้ทัน!' : saved ? 'หนีทัน!' : 'โดนอาบน้ำ!'}</h2>${why ? `<p>${esc(why)}</p>` : ''}</div>`, 3100);
   sfx.play(saved ? 'safe' : 'splash');
+  if (saved && !kept) setTimeout(() => sfx.call('escape', by), 1200); // พร้อมตอนคำว่าหนีทันขึ้นจอ
   if (by === S.you) navigator.vibrate?.(saved ? [80, 60, 80] : [300]);
 }
 

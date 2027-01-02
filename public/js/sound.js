@@ -1,17 +1,28 @@
 // เสียงทั้งหมดเป็นไฟล์ใน public/sounds เล่นผ่าน Web Audio จะได้ไม่หน่วง
 let ctx;
 let muted = false;
+let naming = false; // พูดชื่อการ์ดตอนมีคนใช้ไหม ปิดไว้ก่อน ใครอยากฟังค่อยเปิดในเครื่องตัวเอง
 try {
   muted = localStorage.getItem('maew:mute') === '1';
+  naming = localStorage.getItem('maew:names') === '1';
 } catch {}
 
-export const isMuted = () => muted;
-export function toggleMute() {
-  muted = !muted;
+function keep(key, on) {
   try {
-    localStorage.setItem('maew:mute', muted ? '1' : '0');
+    localStorage.setItem(`maew:${key}`, on ? '1' : '0');
   } catch {}
-  return muted;
+}
+
+export const isMuted = () => muted;
+export function setMuted(on) {
+  muted = on;
+  keep('mute', on);
+}
+export const isNaming = () => naming;
+export function setNaming(on) {
+  naming = on;
+  keep('names', on);
+  if (on) load(NAMES);
 }
 
 /** เบราว์เซอร์ยอมให้มีเสียงหลังผู้ใช้แตะจอครั้งแรกเท่านั้น */
@@ -19,7 +30,8 @@ export function unlock() {
   try {
     ctx ??= new AudioContext();
     if (ctx.state !== 'running') ctx.resume(); // iPhone พักเสียงเองตอนสลับแอปหรือมีสายเข้า
-    load();
+    load(FILES);
+    if (naming) load(NAMES);
   } catch {}
 }
 
@@ -35,13 +47,20 @@ const SHOUTS = ['bark']; // คำที่เกมสั่งให้พู�
 const takes = (name) => (EFFECTS[name] > 1 ? Array.from({ length: EFFECTS[name] }, (_, k) => `${name}-${k + 1}`) : [name]);
 export const FILES = [...Object.keys(EFFECTS).flatMap(takes), ...VOICES.flatMap((v) => [...WORDS, ...SHOUTS].map((w) => `${v}-${w}`))];
 
+// ชื่อการ์ดที่แมวพูดตอนใช้ แยกไว้ต่างหาก เครื่องที่ไม่ได้เปิดจะได้ไม่ต้องโหลด
+// ห้ามใส่ซุกขัน (stash): ใบนี้ต้องเงียบสนิท เพื่อนที่นั่งข้างๆ จะได้ไม่รู้ว่าใครซุก
+export const CALLS = [
+  'escape', 'ignore', 'pass', 'point', 'sleep', 'reverse', 'dryer', 'orange', 'laser', 'zoom', 'parcel', 'peek', 'arrange',
+  'bottom', 'scratch', 'beg', 'sneak', 'trade', 'pair', 'triple', 'five', // แมวไม่อาบน้ำ
+  'skip', 'turn', 'two', 'sniff', 'pack', // ระวังหมาดุ
+];
+export const NAMES = VOICES.flatMap((v) => CALLS.map((c) => `${v}-${c}`));
+
 const clips = {};
-let loading = false;
-function load() {
-  if (loading) return;
-  loading = true;
-  for (const file of FILES) {
-    fetch(`/sounds/${file}.mp3`)
+const asked = {};
+function load(files) {
+  for (const file of files) {
+    asked[file] ??= fetch(`/sounds/${file}.mp3`)
       .then((res) => res.arrayBuffer())
       .then((data) => ctx.decodeAudioData(data))
       .then((clip) => { clips[file] = clip; })
@@ -63,12 +82,24 @@ export function play(name) {
   start(all[Math.floor(Math.random() * all.length)]);
 }
 
-/** พูดข้อความด่วน (i = ลำดับใน EMOTES หรือชื่อคำ) แมวแต่ละตัวได้เสียงเดิมของตัวเองเสมอ คืนค่าว่าพูดนานกี่วินาที */
-export function say(i, who) {
+/** แมวแต่ละตัวได้เสียงเดิมของตัวเองเสมอ ขยับสูงต่ำแค่นิดเดียว เร่งมากกว่านี้จะฟังไม่รู้เรื่อง */
+function voice(who) {
   const n = [...who].reduce((sum, c) => sum + c.charCodeAt(0), 0);
-  // ขยับสูงต่ำแค่นิดเดียว เร่งมากกว่านี้จะฟังไม่รู้เรื่อง
-  const file = `${VOICES[n % VOICES.length]}-${WORDS[i] ?? i}`;
-  const rate = 0.94 + (Math.floor(n / VOICES.length) % 4) * 0.04;
+  return { cat: VOICES[n % VOICES.length], rate: 0.94 + (Math.floor(n / VOICES.length) % 4) * 0.04 };
+}
+
+/** พูดข้อความด่วน (i = ลำดับใน EMOTES หรือชื่อคำ) คืนค่าว่าพูดนานกี่วินาที */
+export function say(i, who) {
+  const { cat, rate } = voice(who);
+  const file = `${cat}-${WORDS[i] ?? i}`;
   start(file, rate);
   return clips[file] ? clips[file].duration / rate : 0;
+}
+
+/** พูดชื่อการ์ดที่เพิ่งใช้ เฉพาะเครื่องที่เปิดไว้ การ์ดที่ไม่มีใน CALLS จะเงียบ เน็ตช้าโหลดไม่ทันก็ข้ามไปเลย ไม่พูดไล่หลัง */
+export function call(card, who) {
+  const { cat, rate } = voice(who);
+  const file = `${cat}-${card}`;
+  const t = performance.now();
+  if (naming && CALLS.includes(card)) asked[file]?.then(() => performance.now() - t < 1500 && start(file, rate));
 }
