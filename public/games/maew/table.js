@@ -33,6 +33,7 @@ function playText({ kind, cards, to, want }) {
   if (kind === 'sneak') return `ย่องเบาไปหา${sp(to)}`;
   if (kind === 'trade') return `ขอสลับมือกับ${sp(to)}`;
   if (kind === 'point') return `ชี้เป้าไปที่${sp(to)}`;
+  if (kind === 'bullseye') return `ใช้แมวเป้า เล็งไปที่${sp(to)}`;
   if (kind === 'dryer') return `เป่าขน${sp(to)}ให้กลับมาเล่น`;
   return `เล่น${cardName(kind)}`;
 }
@@ -140,6 +141,9 @@ function react(ev, { by, mine, say }) {
     case 'laser':
       say(`เลเซอร์แดงหยุดที่${sp(ev.to).trimEnd()} เลยต้องเป็นคนจั่ว`);
       break;
+    case 'bullseye':
+      say(`แมวเป้าลงที่${sp(ev.to).trimEnd()} เลยต้องเป็นคนจั่ว`);
+      break;
     case 'orange':
       say(`แมวส้ม${{ peek: 'ไปแอบส่องกองมาให้', steal: 'ไปคาบการ์ดเพื่อนมาให้', sleep: 'นอนทับกอง ไม่ต้องจั่ว', more: 'ป่วน จั่วเพิ่ม 1 ใบ' }[ev.got]}`);
       break;
@@ -175,6 +179,7 @@ const EXTRA_HINT = {
   dryer: 'เป่าเพื่อนที่เปียกให้กลับมาเล่น แต่ขันเพิ่ม 1 ใบ',
   orange: 'สุ่มว่าจะช่วยหรือจะป่วน เอาแน่เอานอนไม่ได้',
   laser: 'จุดแดงหยุดที่ใคร คนนั้นต้องจั่วแทน',
+  bullseye: 'คนที่ 2 ถัดจากเราต้องจั่วแทน',
   zoom: 'ทุกคนส่งการ์ดทั้งมือให้คนถัดไป',
   parcel: 'สุ่มการ์ดทุกคนใส่กล่อง เขย่าแล้วแจกคืน',
 };
@@ -220,6 +225,7 @@ function panelHtml() {
     return box(...{
       orange: ['แมวส้มกำลังคิดว่าจะทำอะไร', 'ผลออกมาแบบสุ่ม ลุ้นเอา'],
       laser: ['เลเซอร์แดงกำลังวิ่ง!', 'หยุดที่ใคร คนนั้นต้องจั่ว'],
+      bullseye: [g.next === g.show.to ? 'เป้ากำลังลอยไป!' : 'เป้ากำลังลอยข้ามหัว!', 'ลงที่ใคร คนนั้นต้องจั่วแทน'],
       zoom: ['ตีสามแล้ว แมวดีด!', 'ทุกคนส่งการ์ดทั้งมือให้คนถัดไป'],
       parcel: ['กำลังเขย่ากล่องพัสดุ', 'สุ่มการ์ดมาคนละใบ แล้วแจกคืน'],
     }[g.show.kind]);
@@ -273,7 +279,8 @@ function panelHtml() {
       if (n >= 2) acts.push(btn('play', 'ใช้ 2 ใบ สุ่มหยิบ', { arg: 2, cls: c.cat ? 'main' : '' }));
       if (n >= 3) acts.push(btn('play', 'ใช้ 3 ใบ เจาะจงขอ', { arg: 3 }));
     }
-    return `${closeX('cancel')}${box(c.name, c.desc, acts.join(''))}`;
+    const aimed = t === 'bullseye' && mine ? `<br><b>ตอนนี้เล็งไปที่${esc(sp(g.second).trimEnd())}</b>` : '';
+    return `${closeX('cancel')}${box(c.name, c.desc + aimed, acts.join(''))}`;
   }
 
   if (mine) {
@@ -420,7 +427,7 @@ function showFx(ev) {
   const { players, dir } = S.game;
   const i = players.findIndex((p) => p.id === ev.by);
   const ring = players.map((_, k) => players[(i + k * dir + players.length) % players.length]).filter((p) => p.alive);
-  ({ orange: orangeFx, laser: laserFx, zoom: zoomFx, parcel: parcelFx })[ev.kind](ev, ring);
+  ({ orange: orangeFx, laser: laserFx, bullseye: bullseyeFx, zoom: zoomFx, parcel: parcelFx })[ev.kind](ev, ring);
 }
 
 function orangeFx({ by, to, got }) {
@@ -451,6 +458,31 @@ function laserFx({ by, to }, ring) {
     sfx.play('nope');
     if (to === S.you) navigator.vibrate?.([120, 60, 120]);
   }, run + 100);
+}
+
+/** เป้าลอยโค้งข้ามหัวคนถัดไป ไปลงที่คนที่ 2 */
+function bullseyeFx({ by, to }) {
+  const size = ($('#cats .ring')?.offsetHeight ?? 64) * 1.24;
+  const [from, at] = [seatAt(by), seatAt(to)];
+  const skipped = S.game.next !== to && seatAt(S.game.next);
+  const run = still() ? 1 : 1400;
+  if (from && at) {
+    // ผ่านเหนือหัวคนที่ถูกข้าม ไม่ทับหน้า
+    const over = skipped ? [skipped[0], skipped[1] - size * 0.85] : [(from[0] + at[0]) / 2, (from[1] + at[1]) / 2];
+    const put = ([x, y], s, turn) => `translate(${x - size / 2}px, ${y - size / 2}px) scale(${s}) rotate(${turn}deg)`;
+    fx(`<svg class="sight" aria-hidden="true" style="width:${size}px;height:${size}px"><use href="#sight"/></svg>`, 3000).animate([
+      { transform: put(from, 0.3, -180), opacity: 0 },
+      { transform: put(from, 1, -120), opacity: 1, offset: 0.25, easing: 'ease-out' },
+      { transform: put(over, 1.1, -60), offset: 0.55, easing: 'ease-in-out' },
+      { transform: put(at, 1, 0), offset: 0.92 }, { transform: put(at, 1, 0), opacity: 1 },
+    ], { duration: run, fill: 'both' });
+  }
+  setTimeout(() => {
+    if (S?.game?.show?.kind !== 'bullseye') return;
+    skit(`<div class="marked"><svg aria-hidden="true"><use href="#bull"/></svg>${catFace(who(to).avatar)}</div>`, `${subject(to)}ต้องจั่วแทน${sp(by).trimEnd()}!`, 1600);
+    sfx.play('nope');
+    if (to === S.you) navigator.vibrate?.([120, 60, 120]);
+  }, run + 250);
 }
 
 function zoomFx(_, ring) {

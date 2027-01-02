@@ -413,6 +413,10 @@ input::placeholder { color: #767a8c; }
 .think h2 { opacity: 0; animation: slam .3s 1.3s forwards; }
 .zapped { --w: min(46vw, 30dvh); position: relative; width: var(--w); margin: calc(var(--w) * .35) 0 calc(var(--w) * .22); } /* เผื่อหมวกกับของที่คอ เหมือน .victim */
 .beam { --s: 18px; position: absolute; left: calc(var(--s) / -2); top: calc(var(--s) / -2); width: var(--s); height: var(--s); border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ffd5d8 0 14%, #ff1f33 34%); box-shadow: 0 0 0 calc(var(--s) * .25) rgb(255 31 51 / .35), 0 0 var(--s) calc(var(--s) * .4) rgb(255 31 51 / .5); }
+.sight { position: absolute; left: 0; top: 0; }
+.marked { --w: min(40vw, 27dvh); position: relative; width: var(--w); margin: calc(var(--w) * .42) 0 calc(var(--w) * .3); }
+.marked > svg:first-child { position: absolute; left: -38%; top: -38%; width: 176%; height: 176%; }
+.marked .face { position: relative; width: 100%; }
 .zapped .beam { --s: 24px; left: calc(50% - 12px); top: 20%; }
 .prop { position: absolute; }
 .prop.dash { animation: dash 1.2s both; }

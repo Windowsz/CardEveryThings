@@ -2,7 +2,7 @@
 import { CARDS } from './cards.js';
 
 // การ์ดที่บอทยอมเสียก่อน -> หวงที่สุด
-const VALUE = ['bath', 'siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'zoom', 'parcel', 'beg', 'sneak', 'trade', 'orange', 'peek', 'arrange', 'pass', 'point', 'reverse', 'sleep', 'laser', 'dryer', 'ignore', 'stash', 'escape'];
+const VALUE = ['bath', 'siam', 'korat', 'manee', 'copper', 'konja', 'scratch', 'bottom', 'zoom', 'parcel', 'beg', 'sneak', 'trade', 'orange', 'peek', 'arrange', 'pass', 'point', 'reverse', 'sleep', 'laser', 'bullseye', 'dryer', 'ignore', 'stash', 'escape'];
 
 const pickFrom = (list, rand) => list[Math.floor(rand() * list.length)];
 
@@ -58,6 +58,7 @@ export function decide(view, id, memo, played, rand) {
     if (has('point')) return { a: 'play', card: 'point', n: 1, target: pickFrom(rivals, rand).id };
     if (has('pass')) return { a: 'play', card: 'pass', n: 1 };
     if (has('dryer') && view.wet?.length) return { a: 'play', card: 'dryer', n: 1, target: pickFrom(view.wet, rand) };
+    if (has('bullseye')) return { a: 'play', card: 'bullseye', n: 1 };
     if (has('laser')) return { a: 'play', card: 'laser', n: 1 };
     if (has('sleep')) return { a: 'play', card: 'sleep', n: 1 };
     if (has('reverse')) return { a: 'play', card: 'reverse', n: 1 };

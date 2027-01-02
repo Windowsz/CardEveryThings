@@ -343,7 +343,7 @@ test('การ์ดเสริมที่ต้องลุ้น: เปิ
   for (let i = 0; i < 9; i++) await me.send({ type: 'bot' });
   await me.send({ type: 'settings', length: 'quick', turnSecs: 15, ...Object.fromEntries(EXTRAS.map((t) => [t, true])) });
   const kinds = new Set();
-  const want = ['orange', 'laser', 'zoom', 'parcel'];
+  const want = ['orange', 'laser', 'bullseye', 'zoom', 'parcel'];
   for (let round = 0; round < 12 && !want.every((t) => kinds.has(t)); round++) {
     await me.send({ type: 'start' });
     for (let i = 0; i < 2500 && me.state.game.phase !== 'over'; i++) await pass(1000);

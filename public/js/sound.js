@@ -50,7 +50,7 @@ export const FILES = [...Object.keys(EFFECTS).flatMap(takes), ...VOICES.flatMap(
 // ชื่อการ์ดที่แมวพูดตอนใช้ แยกไว้ต่างหาก เครื่องที่ไม่ได้เปิดจะได้ไม่ต้องโหลด
 // ห้ามใส่ซุกขัน (stash): ใบนี้ต้องเงียบสนิท เพื่อนที่นั่งข้างๆ จะได้ไม่รู้ว่าใครซุก
 export const CALLS = [
-  'escape', 'ignore', 'pass', 'point', 'sleep', 'reverse', 'dryer', 'orange', 'laser', 'zoom', 'parcel', 'peek', 'arrange',
+  'escape', 'ignore', 'pass', 'point', 'sleep', 'reverse', 'dryer', 'orange', 'laser', 'bullseye', 'zoom', 'parcel', 'peek', 'arrange',
   'bottom', 'scratch', 'beg', 'sneak', 'trade', 'pair', 'triple', 'five', // แมวไม่อาบน้ำ
   'skip', 'turn', 'two', 'sniff', 'pack', // ระวังหมาดุ
 ];

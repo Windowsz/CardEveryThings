@@ -7,7 +7,7 @@ import { Game, MAX_PLAYERS, MIN_PLAYERS } from './engine.js';
 
 const SEC = 1000;
 const PHASE_MS = { pending: 4 * SEC, splash: 3.2 * SEC, favor: 25 * SEC, hide: 25 * SEC, sneak: 25 * SEC, arrange: 25 * SEC };
-const SHOW_MS = { orange: 3.2 * SEC, laser: 4.6 * SEC, zoom: 2.6 * SEC, parcel: 3.2 * SEC }; // ให้ทันภาพใน table.js
+const SHOW_MS = { orange: 3.2 * SEC, laser: 4.6 * SEC, bullseye: 3.2 * SEC, zoom: 2.6 * SEC, parcel: 3.2 * SEC }; // ให้ทันภาพใน table.js
 const BOT_PRANK = 0.15; // โอกาสต่อเทิร์นที่บอทเปียกจะลุกมาแกล้ง
 
 const isBot = (room, id) => room.roster[id]?.bot;

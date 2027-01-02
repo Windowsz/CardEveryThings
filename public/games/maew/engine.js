@@ -136,6 +136,12 @@ export class Game {
     return this.sub && id === this.turn ? this.nextAlive(id) : id;
   }
 
+  /** คนที่ 2 ถัดจากเจ้าของเทิร์น เป็นเป้าของการ์ดแมวเป้า เหลือกัน 2 คนก็คืออีกคน */
+  second() {
+    const [first, then = first] = this.circle(this.next()).filter((p) => p !== this.turn);
+    return then;
+  }
+
   stashed(id) {
     return this.hand(id).filter((c) => c === 'bath').length;
   }
@@ -244,7 +250,7 @@ export class Game {
       kind,
       by: id,
       cards,
-      target: aimed ? target : null,
+      target: aimed ? target : kind === 'bullseye' ? this.second() : null,
       want: kind === 'triple' || kind === 'five' ? want : null,
       nopes: 0,
       lastBy: id,
@@ -501,6 +507,9 @@ export class Game {
       case 'parcel':
         this.startShow(p.kind, p.by);
         break;
+      case 'bullseye': // เป้าหมายอาจเพิ่งออกจากเกมไประหว่างรอเมิน
+        this.startShow(p.kind, p.by, this.alive.includes(p.target) ? p.target : this.second());
+        break;
       case 'arrange':
         this.setPhase('arrange');
         break;
@@ -574,9 +583,9 @@ export class Game {
   }
 
   /** สุ่มผลไว้เลย ภาพบนจอทุกเครื่องจะได้จบตรงกัน */
-  startShow(kind, by) {
+  startShow(kind, by, to = null) {
     const pick = (list) => list[Math.floor(this.rand() * list.length)];
-    const show = { kind, by, to: null, got: null };
+    const show = { kind, by, to, got: null };
     if (kind === 'laser') show.to = pick(this.alive);
     if (kind === 'orange') {
       const marks = this.alive.filter((p) => p !== by && this.hand(p).length);
@@ -592,9 +601,9 @@ export class Game {
     const { kind, by, to, got } = this.show;
     this.show = null;
     this.setPhase('play');
-    if (kind === 'laser') {
+    if (kind === 'laser' || kind === 'bullseye') {
       if (this.alive.includes(to)) {
-        this.emit('laser', { by, to });
+        this.emit(kind, { by, to });
         this.drawFrom(to, false);
       } else this.endTurn(); // คนที่โดนชี้เพิ่งออกจากห้องไป
     } else if (kind === 'orange') this.pounce(by, got, to);
@@ -783,6 +792,7 @@ export class Game {
       stay: this.stay,
       show: this.show && { ...this.show },
       next: this.phase === 'over' ? null : this.next(),
+      second: this.phase === 'over' ? null : this.second(),
       extras: this.extras,
       // at = เลขประจำการส่องครั้งนั้น (0 = เรียงเอง), gone = ถูกจั่วไปแล้วกี่ใบ, why = ทำไมใช้ไม่ได้แล้ว
       spy: this.spied[id] ? { ...this.spied[id] } : null,

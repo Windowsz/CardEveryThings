@@ -16,6 +16,11 @@ const blower = (t) => `<g transform="${t}"><path d="M2 26L18 92C20 102 42 100 40
   <path d="M-44 -18L-6 -30H22A30 30 0 0 1 22 30H-6L-44 18Z" fill="#ff5d5d" ${line}/>
   <path d="M-44 -22V22" ${line}/><circle cx="20" cy="0" r="14" fill="#fff" ${line}/></g>`;
 
+/** แผ่นเป้ากลม */
+const bull = (t) => `<g transform="${t}"><circle r="80" fill="#e3202c" ${line}/><circle r="57" fill="#fff" ${line}/><circle r="35" fill="#e3202c" ${line}/></g>`;
+/** วงเล็งกลวง ตรงกลางโล่ง ไม่บังหน้าแมว */
+const sight = (t) => `<g transform="${t}" fill="none" stroke-linecap="round"><g stroke="${INK}" stroke-width="17"><circle r="76"/><path d="M0 -94V-62M0 94V62M-94 0H-62M94 0H62"/></g><g stroke="#ff3b47" stroke-width="8"><circle r="76"/><path d="M0 -94V-62M0 94V62M-94 0H-62M94 0H62"/></g></g>`;
+
 /** กล่องพัสดุ open = ฝาเปิดอยู่ */
 const box = (t, open = false) => `<g transform="${t}">${open
   ? `<path d="M-70 -34L-98 -66L-34 -62L-20 -34ZM70 -34L98 -66L34 -62L20 -34Z" fill="#e8b878" ${line}/>` : ''}
@@ -37,7 +42,7 @@ const dash = (id) => `<path d="M52 132C30 120 22 96 34 78" stroke="${INK}" strok
 export const CARD_COLOR = {
   bath: '#15151f', escape: '#48b87c', ignore: '#e3202c', pass: '#ff8f3a', sleep: '#7c6bd6', peek: '#1fb3b0', bottom: '#b5d93a',
   point: '#8fd3f4', arrange: '#d65fae', sneak: '#5a63ad', reverse: '#f3eddc', trade: '#a8ecd0',
-  stash: '#c3a6f5', dryer: '#4a9be8', orange: '#2456a6', laser: '#e6dcff', zoom: '#1d2266', parcel: '#f59ad0',
+  stash: '#c3a6f5', dryer: '#4a9be8', orange: '#2456a6', laser: '#e6dcff', bullseye: '#14695a', zoom: '#1d2266', parcel: '#f59ad0',
   scratch: '#c58a4a', beg: '#ff7fa3', siam: '#f1d3a4', korat: '#b9c9da', manee: '#ffd94d', copper: '#eec3a0', konja: '#a9a4c9',
 };
 
@@ -116,6 +121,11 @@ const ART = {
     ${small('laser', TUX, 'shock', 10, 22, 0.9)}
     <circle cx="100" cy="68" r="24" fill="#ff4d5a" opacity=".35"/><circle cx="100" cy="68" r="12" fill="#ff1f33" ${line}/><circle cx="96" cy="64" r="3.5" fill="#fff"/>
     <g transform="rotate(54 190 6)"><rect x="176" y="-30" width="30" height="50" rx="8" fill="#9fb0c4" ${line}/></g>`,
+  bullseye: `${bull('translate(126 104)')}
+    ${small('bullseye', SIAM, 'shock', 60, 38, 0.66)}
+    <path d="M14 104C16 34 70 6 112 24" stroke="#ffcf3f" stroke-width="9" stroke-linecap="round" stroke-dasharray="2 17" fill="none"/>
+    <path d="M100 6L128 32L92 42Z" fill="#ffcf3f" ${line}/>
+    ${small('bullseye2', TUX, 'smug', -3, 112, 0.5)}`,
   zoom: `<g fill="#fff"><circle cx="24" cy="26" r="4"/><circle cx="76" cy="14" r="3"/><circle cx="110" cy="40" r="4"/><circle cx="14" cy="78" r="3"/></g>
     <circle cx="156" cy="44" r="33" fill="#ffe27a" ${line}/><path d="M156 44V22M156 44H174" ${line}/><circle cx="156" cy="44" r="4" fill="${INK}"/>
     <path d="M-6 112H34M-10 138H22M-6 164H30" stroke="#8fd3f4" stroke-width="8" stroke-linecap="round"/>
@@ -140,7 +150,7 @@ const HERO = `<g>
   ${drop(74, 96, 1.1)}${drop(48, 168, 0.8)}${drop(338, 176)}</g>`;
 
 export const sprite = () => `${Object.entries(ART).map(([k, v]) => symbol(`art-${k}`, v)).join('')}${
-  symbol('dipper', dipper('translate(6 20)'), '0 0 212 146')}${symbol('blower', blower('translate(52 36)'), '0 0 112 140')}${symbol('goofy', goofy('goofy'), HEAD_BOX)}${symbol('dash', dash('dash'), '10 60 190 145')}${symbol('box', box('translate(80 62)'), '0 0 160 132')}${symbol('hero', HERO, '0 0 400 330')}`;
+  symbol('dipper', dipper('translate(6 20)'), '0 0 212 146')}${symbol('blower', blower('translate(52 36)'), '0 0 112 140')}${symbol('goofy', goofy('goofy'), HEAD_BOX)}${symbol('dash', dash('dash'), '10 60 190 145')}${symbol('bull', bull('translate(90 90)'), '0 0 180 180')}${symbol('sight', sight('translate(105 105)'), '0 0 210 210')}${symbol('box', box('translate(80 62)'), '0 0 160 132')}${symbol('hero', HERO, '0 0 400 330')}`;
 
 export const cardArt = (type) => use(`art-${type}`, 'art');
 export const goofyFace = () => use('goofy', 'face');
