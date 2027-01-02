@@ -234,7 +234,7 @@ input::placeholder { color: #767a8c; }
 .tease { position: relative; display: block; width: 50px; height: 38px; margin-left: auto; padding: 0; border: 2.5px solid var(--ink); border-bottom: 0; border-radius: 15px 15px 0 0; background: #fff; font: 400 20px/1 var(--shown); }
 .tease[aria-expanded=true] { background: var(--soap); }
 .tease::after { content: ''; position: absolute; inset: -8px 0 0 -8px; }
-.words { position: absolute; right: 0; bottom: calc(100% + 6px); width: min(344px, 100vw - 8px); padding: 8px 4px; border: 2.5px solid var(--ink); border-radius: 18px 18px 6px 18px; background: #fff; animation: open .14s ease-out; }
+.words { position: absolute; right: 0; bottom: calc(100% + 6px); width: min(344px, 100vw - 8px); padding: 8px 4px; overflow-y: auto; border: 2.5px solid var(--ink); border-radius: 18px 18px 6px 18px; background: #fff; animation: open .14s ease-out; }
 @keyframes open { from { transform: scale(.85); transform-origin: 100% 100%; opacity: 0; } }
 @container (max-height: 185px) { .feed span:not(:last-child) { display: none; } }
 .champ { text-align: center; }
@@ -355,7 +355,7 @@ input::placeholder { color: #767a8c; }
 .quick, .words { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 :is(.quick, .words) .btn { flex: none; min-height: 44px; padding: 4px 11px; white-space: nowrap; }
 .typing .quick { display: none; }
-@media (max-height: 560px) { .chat .quick { flex-wrap: nowrap; justify-content: start; overflow-x: auto; margin-inline: -18px; padding-inline: 18px; } }
+@media (max-height: 600px) { .chat .quick { flex-wrap: nowrap; justify-content: start; overflow-x: auto; margin-inline: -18px; padding-inline: 18px; } }
 /* กำลังพิมพ์: ใช้ที่ที่เหลือเหนือแป้นพิมพ์ให้หมด ปุ่มปิดย้ายไปข้างกล่องข้อความ */
 .typing .sheet.chat { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 44px; gap: 8px 4px; height: min(var(--seen, 100dvh) - 6px, 420px); max-height: none; padding: 10px 12px; }
 .typing .chat h2 { display: none; }

@@ -40,7 +40,7 @@ export function unlock() {
 export const EFFECTS = { turn: 1, chat: 1, card: 3, draw: 3, nope: 1, shake: 1, splash: 1, safe: 1, win: 1, woof: 1 };
 
 // เสียงพูดของข้อความด่วน เรียงตาม EMOTES ใน shared/common.js มี 2 เสียง: แมวเด็กเสียงใส กับแมวหนุ่มเสียงทุ้ม
-export const WORDS = ['meow', 'haha', 'later', 'safe', 'hurry', 'sorry', 'noob', 'bye', 'can', 'come', 'chill', 'doom', 'aww'];
+export const WORDS = ['meow', 'haha', 'later', 'safe', 'hurry', 'sorry', 'noob', 'bye', 'can', 'come', 'chill', 'doom', 'aww', 'legit', 'dare', 'thanks'];
 export const VOICES = ['kitten', 'tomcat'];
 const SHOUTS = ['bark']; // คำที่เกมสั่งให้พูดเอง ไม่อยู่ในปุ่มแซว
 

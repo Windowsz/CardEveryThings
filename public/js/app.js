@@ -701,6 +701,8 @@ const DO = {
   shout() {
     ui.shout = !ui.shout;
     render();
+    // คำเยอะกว่าที่ว่าง: เลื่อนดูในกรอบ ไม่ล้นขึ้นไปนอกจอ
+    if (ui.shout) $('#words').style.maxHeight = `${$('.tease').getBoundingClientRect().top - 14}px`;
   },
   queue: () => openSheet(`<h2>รอเล่นรอบหน้า</h2><ul class="waiters" id="waiters">${waitersHtml()}</ul>${btn('close', 'ปิด')}`, { queue: true }),
   log: () => openSheet(`<h2>เกิดอะไรขึ้นบ้าง</h2><ol class="log">${feed.map((t) => `<li>${esc(t)}</li>`).reverse().join('')}</ol>${btn('close', 'ปิด')}`),
