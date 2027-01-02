@@ -68,18 +68,30 @@ function load(files) {
   }
 }
 
-function start(file, rate = 1) {
-  if (muted || !clips[file] || ctx.state !== 'running') return;
+function start(file, rate = 1, wait = 0) {
+  if (muted || !clips[file] || ctx.state !== 'running') return null;
   const src = ctx.createBufferSource();
+  const level = ctx.createGain();
   src.buffer = clips[file];
   src.playbackRate.value = rate;
-  src.connect(ctx.destination);
-  src.start();
+  src.connect(level).connect(ctx.destination);
+  src.start(ctx.currentTime + wait);
+  return { src, level: level.gain };
 }
+
+// ตอนแมวพูดชื่อการ์ด เอฟเฟกต์ที่ดังพร้อมกันเบาลง ไม่งั้นกลบเสียงพูด
+const SOFT = 0.25;
+const ringing = new Set();
+let talking = 0; // แมวพูดชื่อการ์ดถึงเวลาไหน (นาฬิกาของ ctx)
+const soften = (level) => level.setTargetAtTime(SOFT, ctx.currentTime, 0.03);
 
 export function play(name) {
   const all = takes(name);
-  start(all[Math.floor(Math.random() * all.length)]);
+  const on = start(all[Math.floor(Math.random() * all.length)]);
+  if (!on) return;
+  if (ctx.currentTime < talking) soften(on.level);
+  ringing.add(on.level);
+  on.src.onended = () => ringing.delete(on.level);
 }
 
 /** แมวแต่ละตัวได้เสียงเดิมของตัวเองเสมอ ขยับสูงต่ำแค่นิดเดียว เร่งมากกว่านี้จะฟังไม่รู้เรื่อง */
@@ -101,5 +113,10 @@ export function call(card, who) {
   const { cat, rate } = voice(who);
   const file = `${cat}-${card}`;
   const t = performance.now();
-  if (naming && CALLS.includes(card)) asked[file]?.then(() => performance.now() - t < 1500 && start(file, rate));
+  if (!naming || !CALLS.includes(card)) return;
+  asked[file]?.then(() => {
+    if (performance.now() - t > 1500 || !start(file, rate, 0.12)) return;
+    talking = ctx.currentTime + 0.12 + clips[file].duration / rate;
+    ringing.forEach(soften);
+  });
 }
