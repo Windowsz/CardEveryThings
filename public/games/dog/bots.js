@@ -2,6 +2,16 @@
 import { fits, parse, SUIT_KEYS } from './cards.js';
 
 const pickFrom = (list, rand) => list[Math.floor(rand() * list.length)];
+const NEAR = 2; // คนถัดไปเหลือไม่เกินนี้ ต้องรีบสกัด
+const LOADED = 10; // คนถัดไปถือเยอะขนาดนี้แล้ว ไม่ซ้ำเติมถ้ามีใบอื่นให้วาง
+
+/** คนถัดไปถือกี่ใบ */
+function nextCount({ players, turn, dir }) {
+  const { length } = players;
+  let i = players.findIndex((p) => p.id === turn);
+  do i = (i + dir + length) % length; while (!players[i].alive);
+  return players[i].count;
+}
 
 /** สีที่ตัวเองถือเยอะสุด */
 function bestSuit(hand, rand) {
@@ -10,8 +20,8 @@ function bestSuit(hand, rand) {
   return pickFrom(SUIT_KEYS.filter((s) => count(s) === most), rand);
 }
 
-export function decide(view, id, rand) {
-  const { hand, drew, owed, players, turn } = view;
+export function decide(view, rand) {
+  const { hand, drew, owed } = view;
   const can = (drew ? [drew] : hand).filter((c) => fits(c, view));
   const choose = (card) => {
     const rest = [...hand];
@@ -21,11 +31,11 @@ export function decide(view, id, rand) {
   if (!can.length) return { a: drew ? 'keep' : 'draw' };
   if (drew || owed) return choose(can[0]);
 
-  // คนถัดไปใกล้หมดมือ: เอาการ์ดแกล้งออกมาก่อน
-  const danger = players.some((p) => p.id !== id && p.id !== turn && p.alive && p.count <= 2);
+  const next = nextCount(view);
   const mean = can.filter((c) => parse(c).plus || ['skip', 'turn'].includes(parse(c).face));
-  if (danger && mean.length) return choose(pickFrom(mean, rand));
+  if (next <= NEAR && mean.length) return choose(pickFrom(mean, rand));
   // เก็บใบเลือกสีไว้ใช้ตอนไม่มีทางไป
   const plain = can.filter((c) => !parse(c).wild);
-  return choose(pickFrom(plain.length ? plain : can, rand));
+  const soft = next >= LOADED ? plain.filter((c) => !parse(c).plus) : [];
+  return choose(pickFrom([soft, plain, can].find((l) => l.length), rand));
 }

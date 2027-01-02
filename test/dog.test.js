@@ -215,7 +215,7 @@ test('เล่นสุ่มจนจบหลายพันเกม: กา
       } else if (roll > 0.998 && g.alive.length > 2) g.forfeit(g.alive[Math.floor(rand() * g.alive.length)]);
       else if (roll > 0.97) g.tick();
       else {
-        const { a, ...mv } = decide(g.view(id, now), id, rand);
+        const { a, ...mv } = decide(g.view(id, now), rand);
         if (a === 'play') g.play(id, mv, now);
         else g[a](id);
       }
@@ -232,4 +232,21 @@ test('เล่นสุ่มจนจบหลายพันเกม: กา
     assert.ok(g.alive.length === 1 || g.hands[g.winner].length === 0);
   }
   assert.ok(steps > games * 20);
+});
+
+test('บอทสกัดเฉพาะคนถัดไปที่ใกล้หมดมือ และไม่ซ้ำเติมคนที่ถือเยอะอยู่แล้ว', () => {
+  const mine = ['r-two', 'r-skip', 'r-3', 'w-pack'];
+  const many = Array.from({ length: 12 }, (_, i) => `y-${i % 9}`);
+  const picks = (hands, change = {}) => {
+    const g = table(4, { hands });
+    Object.assign(g, change);
+    const rand = seeded(7);
+    return new Set(Array.from({ length: 200 }, () => decide(g.view('a'), rand).card));
+  };
+  assert.deepEqual([...picks([mine, ['y-1']])].sort(), ['r-skip', 'r-two', 'w-pack'], 'คนถัดไปเหลือใบเดียว สกัดทันที');
+  assert.ok(picks([mine, undefined, ['y-1']]).has('r-3'), 'คนอื่นใกล้ชนะ ไม่ลงที่คนถัดไป');
+  assert.deepEqual([...picks([mine, many, ['y-1']])].sort(), ['r-3', 'r-skip'], 'คนถัดไปถือเยอะแล้ว ไม่ใส่ +2 เพิ่ม');
+  assert.deepEqual([...picks([['r-two', 'b-1'], many])], ['r-two'], 'ไม่มีใบอื่นให้วาง ก็ต้องวาง');
+  assert.deepEqual([...picks([mine, many, many, ['y-1']], { dir: -1 })].sort(), ['r-skip', 'r-two', 'w-pack'], 'วงย้อนทาง ดูคนอีกฝั่ง');
+  assert.deepEqual([...picks([mine, ['y-1'], many], { alive: ['a', 'c', 'd'] })].sort(), ['r-3', 'r-skip'], 'ข้ามคนที่ออกไปแล้ว');
 });

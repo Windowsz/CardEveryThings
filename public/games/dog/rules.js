@@ -7,6 +7,10 @@ import { BARK_GRACE, Game, MAX_PLAYERS, MIN_PLAYERS } from './engine.js';
 const isBot = (room, id) => room.roster[id]?.bot;
 const FORGET = 0.2; // โอกาสที่บอทลืมเห่า
 const NOTICE = 0.5; // โอกาสที่จะมีบอทสักตัวจับได้ว่าเพื่อนลืมเห่า
+// บอทคิดนานแค่ไหน [เร็วสุด, ช้ากว่านั้นได้อีก] บอทน้อยตัวเล่นช้าลงให้ตามทัน บอทเต็มโต๊ะเร็วขึ้นจะได้ไม่ต้องรอนาน
+const CALM = [1900, 1500];
+const BRISK = [1100, 1100];
+const FEW = 4;
 
 export default {
   id: 'dog',
@@ -61,7 +65,8 @@ export default {
   plan(room, wait) {
     const { game, bots } = room;
     const actor = game.actor();
-    const plan = isBot(room, actor) ? [{ id: actor, at: wait(1100, 1100) }] : [];
+    const pace = game.alive.filter((id) => isBot(room, id)).length <= FEW ? CALM : BRISK;
+    const plan = isBot(room, actor) ? [{ id: actor, at: wait(...pace) }] : [];
     for (const [id, since] of Object.entries(game.one)) {
       const memo = bots.memo[id];
       if (memo?.one !== since) continue;
@@ -76,7 +81,7 @@ export default {
     if (bark) return game.bark(id);
     if (target) return game.catch(id, target, now);
     if (game.actor() !== id) return;
-    const mv = decide(game.view(id), id, secureRandom);
+    const mv = decide(game.view(id), secureRandom);
     this.act(room, id, { ...mv, stamp: game.stamp }, now);
   },
 };

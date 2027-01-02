@@ -83,6 +83,17 @@ function handHtml() {
   }).join('')}</div>`;
 }
 
+/** ไพ่เยอะจนล้นจอ: เลื่อนให้เห็นใบที่วางได้ ไม่งั้นนึกว่าไม่มีแล้วจั่วเพิ่มฟรีๆ */
+function reveal() {
+  const row = $('#hand .cards');
+  const can = [...(row?.querySelectorAll('.card:not(.no)') ?? [])];
+  if (!can.length) return;
+  const { left, right, width } = row.getBoundingClientRect();
+  const x = (c) => c.getBoundingClientRect().left;
+  if (can.some((c) => x(c) >= left && x(c) + 24 <= right)) return; // ไพ่ซ้อนกัน เห็นขอบซ้ายก็รู้แล้วว่าใบอะไร
+  row.scrollTo({ left: row.scrollLeft + x(can[0]) - left - (width - can[0].offsetWidth) / 2, behavior: 'instant' });
+}
+
 // ---------- เหตุการณ์ ----------
 
 const fromDeck = (id, n) => {
@@ -264,6 +275,8 @@ export default {
     if (ui.sel && !g.hand.includes(ui.sel)) ui.sel = null;
     if (g.drew && was?.drew !== g.drew) ui.sel = g.drew;
   },
-  after() {},
+  after(was, g) {
+    if (g && mine(g) && (was?.stamp !== g.stamp || !was)) reveal();
+  },
   input() {},
 };
